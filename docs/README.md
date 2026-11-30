@@ -1,25 +1,11 @@
-﻿# Tài liệu DACNTT
+# Tài liệu DACNTT
 
-## Pipeline và module đang phát hành
+[README gốc](../README.md) hướng dẫn cài và chạy CLI public.
 
-- [Cài đặt và CLI](../README.md): question/manifest dùng chung `scripts/run_agent_v2.py`.
-- EO, Reasoning, Verifier, recovery và Final: `src/agents/eo_v2.py`, `EvidenceObligationAgent`.
-- Nguồn, tọa độ và Calculator Decimal: `src/tools/eo_v2_evidence.py`, `DocumentResolver`, `EvidenceWorkspace`.
-- Provider: `src/core/openai_adapter.py`; tải/cache: `src/core/runtime_assets.py`.
+- [Pipeline](pipeline.md): từ câu hỏi đến Final, EO và một ví dụ đã chạy.
+- [Modules](modules.md): vai trò, file Python, đầu vào và đầu ra.
+- [Dữ liệu](data.md): ViFinBench, JSON nguồn, EF-EG, truy xuất và cache.
+- [Đánh giá](evaluation.md): SH/MH/NR, benchmark, ablation và hồ sơ kết quả.
+- [Rubric SH/NR/MH](Huong_dan_cham_diem_SH_NR_MH.md): giữ nguyên bản hướng dẫn chấm đã dùng.
 
-## Dữ liệu
-
-- Catalog/EF-EG: `src/evidence/json_catalog.py`, `load_json_catalog`, `load_json_corpus_document`.
-- Hybrid/E5: `src/tools/hybrid_retrieval.py`, `LocalE5`, `HybridChunkRetrieval`.
-- Gói khóa bằng `src/core/runtime-assets.json`. Builder: `scripts/build_runtime_assets.py`.
-- Guide giữ tại `src/agents/MH_EVIDENCE_GUIDE.md`, `NR_FORMULA_GUIDE.md`; SH guide lưu nhưng chưa nạp.
-
-## Đánh giá
-
-- [Hướng dẫn chấm SH/NR/MH](Huong_dan_cham_diem_SH_NR_MH.md).
-- Freeze record: `configs/eo-frozen-release.json`.
-- Scorer: `scripts/benchmark_scoring/`; cần judgments và raw artifacts ngoài Git.
-
-## Hồ sơ lịch sử
-
-Các tài liệu task khác mô tả thiết kế/đánh giá theo thời điểm, có thể thuộc prototype khác bản EO phát hành. Giữ nội dung nghiên cứu và liên kết tham chiếu; dùng README gốc để cài/chạy hiện tại.
+[Tra cứu cây tài liệu lịch sử tại commit b6433c3](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/tree/b6433c33e5ea80126dffd0ac18f41f8e27df248f/docs).
