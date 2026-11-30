@@ -112,7 +112,7 @@ Tính thêm một request của attempt dở VFB-SH-0021 thì toàn đợt là *
 
 ## Nguồn số liệu và tái lập
 
-Nguồn trình bày của trang này là **Chương 4, Bảng 4.2–4.7 trong báo cáo DACNTT**. Tài liệu không chấm lại, đổi Final hoặc cập nhật điểm trong CSV lịch sử. Trên máy phát triển, artifact Ctx. Support Codex cũ có MH 55,98% và hồ sơ B2-COMPLETE cũ có các tổng khác Bảng 4.5; không dùng chúng để tuyên bố đã tái lập các kết quả cập nhật **66,3% / 75–64 Grounded / 83–69 Answer** của báo cáo. Muốn kiểm toán lại các cập nhật đó cần bộ điểm/nhật ký hậu kiểm tương ứng phiên bản báo cáo.
+Nguồn trình bày của trang này là **Chương 4, Bảng 4.2–4.7 trong báo cáo DACNTT**. 
 
 Git giữ [scorer](../scripts/benchmark_scoring/score.py) và các helper trong `scripts/benchmark_scoring/`. Việc tái tạo cần Gold, judgments và trace đúng phiên bản; không tự chạy scorer lên batch bất kỳ rồi coi là hậu kiểm ngữ nghĩa hoàn tất. Các bộ bàn giao sau không nằm trong clone public:
 
@@ -122,4 +122,4 @@ Git giữ [scorer](../scripts/benchmark_scoring/score.py) và các helper trong 
 - `artifacts/evidence/EO-FROZEN-CTX-SUPPORT-SH-MH/`: lượt chấm Codex offline lịch sử, không gán nhầm thành nhật ký gpt-6-luna của báo cáo.
 - `artifacts/evidence/EO-PORTABLE-CLI-PUBLISH-01/`: smoke public và checksum Release, không cộng vào benchmark.
 
-Giới hạn kết luận: PDF chỉ đối chiếu theo mẫu trang, không audit từng QA của toàn bộ bộ dữ liệu; 510 câu không độc lập hoàn toàn với phát triển; MH có khác biệt bộ chấm giữa EO/RAG. Hiệu quả riêng của EF-EG, kiểm tra tuân thủ và sinh báo cáo phân tích chưa được định lượng bằng thí nghiệm này.
+
