@@ -477,7 +477,8 @@ def display_value(value, unit):
 
 
 class EvidenceObligationAgent:
-    def __init__(self, gateway, workspace, question, request_id, filing=None, formula_guide=True):
+    def __init__(self, gateway, workspace, question, request_id, filing=None, formula_guide=True, model=MODEL):
+        self.model = model
         self.gateway, self.workspace = gateway, workspace
         self.question, self.request_id = question, request_id
         self.resolution = workspace.resolver.shortlist(question, filing)
@@ -499,7 +500,7 @@ class EvidenceObligationAgent:
             LLMRequest(
                 contract_version="llm_gateway_v1",
                 request_id=f"{self.request_id}-{self.calls}-{role}",
-                model={"provider": "openai", "model": MODEL},
+                model={"provider": "openai", "model": self.model},
                 messages=[
                     Message(role="system", content=prompt),
                     Message(role="user", content=content),

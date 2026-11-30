@@ -292,7 +292,11 @@ class OpenAIAdapter(ChatCompletionsAdapter):
             and 0 <= cached <= usage.input_tokens
         ):
             usage.cached_tokens = cached
-        rates = OPENAI_PRICING.get(request.model.model)
+        rates = (
+            OPENAI_PRICING.get(request.model.model)
+            if self.settings.base_url == DEFAULT_OPENAI_BASE_URL
+            else None
+        )
         if rates and usage.input_tokens is not None and usage.output_tokens is not None:
             uncached = usage.input_tokens - (usage.cached_tokens or 0)
             amount = (

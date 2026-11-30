@@ -7,7 +7,7 @@ import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from threading import Condition, Lock
 from time import perf_counter
@@ -15,9 +15,14 @@ from uuid import uuid4
 
 import httpx
 from dotenv import dotenv_values
-from vietnamese_financial_multi_agent.agents.eo_v2 import MODEL, EvidenceObligationAgent
+from vietnamese_financial_multi_agent.agents.eo_v2 import EvidenceObligationAgent
 from vietnamese_financial_multi_agent.core.llm_gateway import SharedLLMGateway
-from vietnamese_financial_multi_agent.core.openai_adapter import OpenAIAdapter, OpenAISettings
+from vietnamese_financial_multi_agent.core.openai_adapter import (
+    OPENAI_PRICING,
+    OpenAIAdapter,
+    OpenAISettings,
+)
+from vietnamese_financial_multi_agent.core.runtime_assets import ensure_assets
 from vietnamese_financial_multi_agent.tools.eo_v2_evidence import (
     DocumentResolver,
     EvidenceWorkspace,
@@ -27,7 +32,7 @@ from vietnamese_financial_multi_agent.tools.hybrid_rag import HybridRAGTool
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT / "artifacts/evidence"
 PILOT = EVIDENCE / "OPENAI-GENERALIZATION-PILOT-01"
-BACKUP = ROOT.with_name("multi_agent")
+BACKUP = None
 LIMIT = Decimal("0.10")
 INPUT_PRICE = Decimal("0.00000015")
 OUTPUT_PRICE = Decimal("0.00000060")
@@ -60,6 +65,8 @@ def save(path, value, secret=""):
 
 
 def git(*args):
+    if not (ROOT / ".git").exists():
+        return "source-install"
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
 
@@ -93,7 +100,9 @@ def assets(root):
 
 
 class Budget:
-    def __init__(self, limit=LIMIT):
+    def __init__(self, limit=LIMIT, rates=(INPUT_PRICE, INPUT_PRICE / 2, OUTPUT_PRICE)):
+        self.rates = rates
+        self.unknown_pricing = rates is None
         self.limit = limit
         self.lock = Lock()
         self.condition = Condition(self.lock)
@@ -104,7 +113,11 @@ class Budget:
 
     def reserve(self, data, limit):
         # Count each UTF-8 byte plus framing as a conservative upper bound on input tokens.
-        maximum = (len(data) + 1024) * INPUT_PRICE + limit * OUTPUT_PRICE
+        maximum = (
+            ((len(data) + 1024) * self.rates[0] + limit * self.rates[2])
+            if self.rates
+            else Decimal("0")
+        )
         with self.condition:
             while (
                 not self.stop
@@ -128,9 +141,13 @@ class Budget:
             self.reserved -= maximum
             self.condition.notify_all()
             if usage and "prompt_tokens" in usage and "completion_tokens" in usage:
+                if self.rates is None:
+                    return None
                 cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0)
-                actual = (Decimal(usage["prompt_tokens"]) - Decimal(cached) / 2) * INPUT_PRICE
-                actual += usage["completion_tokens"] * OUTPUT_PRICE
+                actual = (Decimal(usage["prompt_tokens"]) - Decimal(cached)) * self.rates[
+                    0
+                ] + Decimal(cached) * self.rates[1]
+                actual += usage["completion_tokens"] * self.rates[2]
                 self.total += actual
                 return str(actual)
             if status is None or status == 200:
@@ -154,7 +171,10 @@ def execute_case(resolver, row, out, settings, hybrid, budget, paired=False, for
 
             def send(request):
                 body = json.loads(request.content)
-                if request.url != httpx.URL(URL + "/chat/completions") or body["model"] != MODEL:
+                if (
+                    request.url != httpx.URL(settings.base_url + "/chat/completions")
+                    or body["model"] != settings.model
+                ):
                     raise httpx.RequestError("different_provider_or_model")
                 reserve = budget.reserve(request.content, body["max_completion_tokens"])
                 index = len(wire) + 1
@@ -172,12 +192,7 @@ def execute_case(resolver, row, out, settings, hybrid, budget, paired=False, for
                         parsed = raw.json()
                     except ValueError:
                         parsed = {}
-                    model = parsed.get("model")
-                    if (
-                        status in {401, 403, 429}
-                        or (status is not None and status >= 500)
-                        or (status == 200 and model not in {MODEL, "gpt-4o-mini-2024-07-18"})
-                    ):
+                    if status in {401, 403, 429} or (status is not None and status >= 500):
                         with budget.lock:
                             budget.stop = f"incompatible_provider_response_{status}"
                         raise httpx.RequestError(budget.stop)
@@ -205,6 +220,7 @@ def execute_case(resolver, row, out, settings, hybrid, budget, paired=False, for
                     uuid4().hex,
                     row.get("filing"),
                     formula_guide=formula_guide and not paired,
+                    model=settings.model,
                 )
                 if not paired:
                     result = agent.run()
@@ -259,8 +275,14 @@ def execute_case(resolver, row, out, settings, hybrid, budget, paired=False, for
         if settings.api_key:
             detail = detail.replace(settings.api_key, "[redacted]")
         result.update(status="technical_failure", error=type(error).__name__, detail=detail)
-        print(f"{row['id']} {type(error).__name__}", flush=True)
+        print(f"{row['id']} {type(error).__name__}: {detail}", flush=True)
     result.update(item=row, api=wire, seconds=perf_counter() - started)
+    for event in result.get("events", []):
+        if event.get("event") == "model" and event.get("status") != "success":
+            print(
+                f"ERROR {row['id']} {event.get('role')}: {event.get('issue')} (raw: {target})",
+                flush=True,
+            )
     save(target / "result.json", result, settings.api_key)
     print(f"{row['id']} {result['status']} {len(wire)} calls {result['seconds']:.1f}s", flush=True)
     return result
@@ -289,8 +311,8 @@ def main():
     parser.add_argument("--metadata", type=Path)
     parser.add_argument("--assets", type=Path, default=BACKUP)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--budget", type=Decimal, default=LIMIT)
-    parser.add_argument("--workers", type=int, default=3, choices=(1, 2, 3, 4))
+    parser.add_argument("--budget", type=parse_budget, default=LIMIT)
+    parser.add_argument("--workers", type=int, default=1, choices=(1, 2, 3, 4))
     args = parser.parse_args()
     if not Decimal("0") < args.budget <= Decimal("0.60"):
         parser.error("Budget must be positive and at most 0.60 USD.")
@@ -298,22 +320,17 @@ def main():
         parser.error("--filing is only available with --question")
     if args.paired_guide and not args.manifest:
         parser.error("--paired-guide requires --manifest")
-    root = args.assets.resolve()
-    metadata = args.metadata or ROOT / "ViFinBench/benchmark/document_metadata.json"
-    if not metadata.is_file():
-        parser.error(f"Provide document metadata at {metadata} or use --metadata.")
+    env = {**dotenv_values(ROOT / ".env", interpolate=False), **os.environ}
+    settings = OpenAISettings.from_environment(env)
+    root = args.assets.resolve() if args.assets else ensure_assets()
+    metadata = select_metadata(root, args.metadata, downloaded=args.assets is None)
     corpus = root / "artifacts/evidence/VFB-IMPORT-03/full-final"
     resolver = DocumentResolver(metadata, root / "ViFinBench/refined", corpus)
     assets(root)
-    env = dotenv_values(ROOT / ".env", interpolate=False)
-    settings = OpenAISettings.from_environment(
-        {
-            "OPENAI_API_KEY": os.environ.get("OPENAI_API_KEY") or env.get("OPENAI_API_KEY") or "",
-            "OPENAI_BASE_URL": URL,
-            "DACNTT_LLM_MODEL": MODEL,
-        }
-    )
-    assert HybridRAGTool().available
+    probe = HybridRAGTool()
+    if not probe.available:
+        parser.error("Hybrid assets missing: --assets must contain the pinned index and projection")
+    probe.close()
     if args.pilot or args.manifest:
         rows = (
             load_selected()
@@ -342,10 +359,11 @@ def main():
     default = EVIDENCE / "AGENT-V2-05-LIVE" / ("live" if args.pilot else uuid4().hex[:12])
     out = (args.output or default).resolve()
     out.mkdir(parents=True, exist_ok=False)
+    print(f"Output: {out}", flush=True)
     cfg = dict(
         commit=git("rev-parse", "HEAD"),
         branch=git("branch", "--show-current"),
-        model=MODEL,
+        model=settings.model,
         workers=args.workers,
         budget_usd=str(args.budget),
         cases=rows,
@@ -360,7 +378,13 @@ def main():
         v1=runtime(),
     )
     save(out / "batch-lock.json", cfg, settings.api_key)
-    budget = Budget(args.budget)
+    rates = OPENAI_PRICING.get(settings.model) if settings.base_url == URL else None
+    if rates is None:
+        print(
+            "WARNING: model/provider chưa có đơn giá; USD và trần USD chưa xác định, vẫn ghi token.",
+            flush=True,
+        )
+    budget = Budget(args.budget, tuple(x / Decimal("1000000") for x in rates) if rates else None)
     with ThreadPoolExecutor(max_workers=args.workers) as executor:
         jobs = [
             executor.submit(
@@ -380,6 +404,8 @@ def main():
     if args.question:
         result = read(out / "qa/result.json")
         print(result.get("answer") or "Chua du bang chung de tra loi.", flush=True)
+        for index, citation in enumerate(result.get("citations", []), 1):
+            print(f"[{index}] {citation['filing']}, trang {citation['page']}", flush=True)
     outputs = {
         p.relative_to(out).as_posix(): sha(p)
         for p in sorted(out.rglob("*.json"))
@@ -389,7 +415,8 @@ def main():
         out / "completion.json",
         dict(
             stop=budget.stop,
-            known_cost_usd=str(budget.total),
+            known_cost_usd=None if budget.unknown_pricing else str(budget.total),
+            pricing_status="unknown" if budget.unknown_pricing else "known",
             unknown_usage_upper_usd=str(budget.unknown_usage_bound),
             outputs=outputs,
             v1_preserved=cfg["v1"] == runtime(),
@@ -400,5 +427,31 @@ def main():
     )
 
 
+def select_metadata(root, explicit=None, *, downloaded=False):
+    relative = "ViFinBench/benchmark/document_metadata.json"
+    if explicit is not None:
+        path = explicit
+    else:
+        path = root / relative
+        if not downloaded and not path.is_file():
+            path = ROOT / relative
+    if not path.is_file():
+        raise ValueError(f"Document metadata not found: {path}; provide a valid --metadata file.")
+    return path.resolve()
+
+
+def parse_budget(value):
+    try:
+        number = Decimal(value)
+        if not number.is_finite():
+            raise InvalidOperation
+        return number
+    except InvalidOperation:
+        raise argparse.ArgumentTypeError("--budget cần số USD, ví dụ 0.05") from None
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, OSError, AssertionError) as error:
+        raise SystemExit(f"CLI error: {error}") from None

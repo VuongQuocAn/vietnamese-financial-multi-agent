@@ -49,6 +49,7 @@ packages = [
 include-package-data = false
 
 [tool.setuptools.package-data]
+"vietnamese_financial_multi_agent.core" = ["runtime-assets.json"]
 "vietnamese_financial_multi_agent.agents" = ["*_GUIDE.md"]
 
 [tool.setuptools.package-dir]
