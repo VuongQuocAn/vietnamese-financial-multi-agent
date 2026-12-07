@@ -1107,78 +1107,88 @@ class EvidenceObligationAgent:
             )
         )
 
+    mh_join_limit = 2
+
     def mh_evidence_preflight(self, active):
         """Execute the guide-directed queries, with at most one dependent substep."""
-        state = self.evidence_before_answer
         guide = self.mh_guide_for(active)
-        checks = state["checks"]
-        for step in range(2):
-            content = self.context_message(active)
-            content += "\n\nHƯỚNG DẪN NỐI DỮ KIỆN (tham khảo):\n" + guide
-            content += "\nCác alias báo cáo khả dụng: " + dump(list(self.resolution["options"]))
-            if checks:
-                content += "\nĐã truy tiền đề: " + dump(
-                    dict(
-                        plan=checks[-1]["decision"],
-                        executed_queries=checks[-1]["executed_queries"],
-                        new_choices=[
-                            n
-                            for n, ref in self.mh_choices.items()
-                            if ref in checks[-1]["added_sources"]
-                            or self.workspace.base_id(ref) in checks[-1]["added_sources"]
-                        ],
-                    )
+        for step in range(self.mh_join_limit):
+            event = self.plan_mh_join(active, step, guide)
+            if not event["actions"] or not self.execute_mh_join(event):
+                break
+        return self.mh_join_feedback()
+
+    def plan_mh_join(self, active, step, guide):
+        checks = self.evidence_before_answer["checks"]
+        content = self.context_message(active)
+        content += "\n\nHƯỚNG DẪN NỐI DỮ KIỆN (tham khảo):\n" + guide
+        content += "\nCác alias báo cáo khả dụng: " + dump(list(self.resolution["options"]))
+        if checks:
+            content += "\nĐã truy tiền đề: " + dump(
+                dict(
+                    plan=checks[-1]["decision"],
+                    executed_queries=checks[-1]["executed_queries"],
+                    new_choices=[
+                        n
+                        for n, ref in self.mh_choices.items()
+                        if ref in checks[-1]["added_sources"]
+                        or self.workspace.base_id(ref) in checks[-1]["added_sources"]
+                    ],
                 )
-                content += "\nChọn dữ kiện mới thật để truy vế phụ thuộc; không lặp tiền đề."
-            decision = self.call("evidence_join", MH_EVIDENCE_PROMPT, content, MH_EVIDENCE_JOIN)
-            actions = {}
-            for leg in decision.get("legs", []):
-                key = active[0] if len(active) == 1 else leg["eo"]
-                query, value = leg["query"].strip(), leg["link_value"].strip()
-                ref = self.mh_choices.get(leg["link_choice"], "")
-                # Question literals and filing aliases are search scope, not source-derived links.
-                if value in self.resolution["options"] or (
-                    value and not ref and normalize_search(value) in normalize_search(self.question)
-                ):
-                    self.events.append(dict(event="handoff_scope_only", value=value, query=query))
-                    value, ref = "", ""
-                if key not in active or not query or (step and not value):
-                    self.events.append(dict(event="join_query_rejected", leg=leg, step=step + 1))
-                    continue
-                actions.setdefault(key, dict(actions=[]))["actions"].append(
-                    dict(
-                        eo=key,
-                        agent="evidence",
-                        query=query,
-                        reason=leg["requirement"],
-                        link=dict(value=value, source=ref),
-                    )
-                )
-            event = dict(
-                step=step + 1,
-                guide=guide,
-                decision=decision,
-                actions=actions,
-                visible_before=sorted(self.visible),
-                added_sources=[],
-                executed_queries=[],
             )
-            checks.append(event)
-            if not actions:
-                break
-            before = self.visible.copy()
-            start = len(self.events)
-            self.recover(actions, phase="before_answer", budget=8500)
-            event["added_sources"] = sorted(self.visible - before)
-            event["executed_queries"] = [
-                e["query"]
-                for e in self.events[start:]
-                if e["event"] == "retrieval" and e["phase"] == "before_answer"
-            ]
-            if event["executed_queries"]:
-                state["supplement_used"] = True
-            if not (decision.get("prerequisite_pending") and event["added_sources"]):
-                break
+            content += "\nChọn dữ kiện mới thật để truy vế phụ thuộc; không lặp tiền đề."
+        decision = self.call("evidence_join", MH_EVIDENCE_PROMPT, content, MH_EVIDENCE_JOIN)
+        actions = {}
+        for leg in decision.get("legs", []):
+            key = active[0] if len(active) == 1 else leg["eo"]
+            query, value = leg["query"].strip(), leg["link_value"].strip()
+            ref = self.mh_choices.get(leg["link_choice"], "")
+            # Question literals and filing aliases are search scope, not source-derived links.
+            if value in self.resolution["options"] or (
+                value and not ref and normalize_search(value) in normalize_search(self.question)
+            ):
+                self.events.append(dict(event="handoff_scope_only", value=value, query=query))
+                value, ref = "", ""
+            if key not in active or not query or (step and not value):
+                self.events.append(dict(event="join_query_rejected", leg=leg, step=step + 1))
+                continue
+            actions.setdefault(key, dict(actions=[]))["actions"].append(
+                dict(
+                    eo=key,
+                    agent="evidence",
+                    query=query,
+                    reason=leg["requirement"],
+                    link=dict(value=value, source=ref),
+                )
+            )
+        event = dict(
+            step=step + 1,
+            guide=guide,
+            decision=decision,
+            actions=actions,
+            visible_before=sorted(self.visible),
+            added_sources=[],
+            executed_queries=[],
+        )
+        checks.append(event)
+        return event
+
+    def execute_mh_join(self, event):
+        before = self.visible.copy()
+        start = len(self.events)
+        self.recover(event["actions"], phase="before_answer", budget=8500)
+        event["added_sources"] = sorted(self.visible - before)
+        event["executed_queries"] = [
+            e["query"]
+            for e in self.events[start:]
+            if e["event"] == "retrieval" and e["phase"] == "before_answer"
+        ]
+        if event["executed_queries"]:
+            self.evidence_before_answer["supplement_used"] = True
+        return bool(event["decision"].get("prerequisite_pending") and event["added_sources"])
+
+    def mh_join_feedback(self):
+        checks = self.evidence_before_answer["checks"]
         return "Truy vấn bằng chứng đã thực thi theo từng vế: " + dump(
             [q for c in checks for q in c["executed_queries"]]
         )
@@ -1898,7 +1908,7 @@ class EvidenceObligationAgent:
             candidate_missing=[{k: n[k] for k in ("query", "reason")} for n in missing],
         )
 
-    def verify(self, proposal, active):
+    def bind_proposal(self, proposal, active):
         claims = [c for c in proposal.get("claims", []) if c["eo"] in active]
         bound = [self.check_claim(c) for c in claims]
         if self.route == "MH":
@@ -1922,7 +1932,6 @@ class EvidenceObligationAgent:
             i["answer"] or i["claim"]["answer"] for i in bound
         )
         valid = [(i, b) for i, b in enumerate(bound, 1) if not b["issue"]]
-        assessment = {}
         self.verifier_target = (
             dict(eo=active[0], claim=valid[0][0], proof=valid[0][1]["proof"])
             if len(active) == len(bound) == len(valid) == 1 and valid[0][1]["proof"]
@@ -1930,23 +1939,35 @@ class EvidenceObligationAgent:
         )
         if self.verifier_target:
             self.events.append(dict(event="verifier_target", **self.verifier_target))
+        return bound, valid
+
+    def verify_nr(self, proposal, active, bound, valid):
+        assessment = {}
+        if self.verifier_target:
+            assessment = self.call(
+                "verification",
+                DIRECT_NR_VERIFICATION,
+                dump(
+                    self.nr_verification_payload(
+                        active[0],
+                        self.verifier_target["proof"],
+                        valid[0][1]["claim"],
+                        proposal.get("missing", []),
+                    )
+                ),
+                DIRECT_NR_VERDICT,
+            )
+        self.candidates[-1]["assessment"] = assessment
+        return self.aggregate_nr(active[0], proposal, assessment, bound)
+
+    def verify(self, proposal, active):
+        bound, valid = self.bind_proposal(proposal, active)
+        return self.verify_bound(proposal, active, bound, valid)
+
+    def verify_bound(self, proposal, active, bound, valid):
         if self.route == "NR":
-            if self.verifier_target:
-                assessment = self.call(
-                    "verification",
-                    DIRECT_NR_VERIFICATION,
-                    dump(
-                        self.nr_verification_payload(
-                            active[0],
-                            self.verifier_target["proof"],
-                            valid[0][1]["claim"],
-                            proposal.get("missing", []),
-                        )
-                    ),
-                    DIRECT_NR_VERDICT,
-                )
-            self.candidates[-1]["assessment"] = assessment
-            return self.aggregate_nr(active[0], proposal, assessment, bound)
+            return self.verify_nr(proposal, active, bound, valid)
+        assessment = {}
         if self.route == "MH":
             if bound or proposal.get("missing"):
                 assessment = self.call(
@@ -3137,6 +3158,16 @@ class EvidenceObligationAgent:
     def run_prepared(self):
         if not self.obligations:
             return self.snapshot()
+        active, feedback = self.answer_inputs()
+        return self.run_answer(active, feedback)
+
+    def answer_inputs(self):
+        active = self.begin_answer()
+        feedback = self.mh_evidence_preflight(active) if self.route == "MH" else ""
+        self.record_answer_context()
+        return active, feedback
+
+    def begin_answer(self):
         active = list(self.obligations)
         self.evidence_before_answer = dict(
             initial_context=list(self.context),
@@ -3144,104 +3175,121 @@ class EvidenceObligationAgent:
             checks=[],
             supplement_used=False,
         )
-        feedback = self.mh_evidence_preflight(active) if self.route == "MH" else ""
+        return active
+
+    def record_answer_context(self):
         self.evidence_before_answer.update(
             answer_context=list(self.context),
             answer_visible=sorted(self.visible),
             answer_payload_context=self.mh_context() if self.route == "MH" else list(self.context),
         )
-        return self.run_answer(active, feedback)
 
     def run_answer(self, active, feedback="", allow_retrieval=True):
         """Run actual answer, verification and bounded repair with already prepared evidence."""
         proposal = self.reasoning(active, feedback)
         pending = self.verify(proposal, active)
         if self.route == "MH":
-            search_allowed = allow_retrieval and not self.evidence_before_answer["supplement_used"]
-            actions = [a for p in pending.values() for a in p["actions"]]
-            reasoning_needed = any(a["agent"] == "reasoning" for a in actions)
-            evidence_needed = any(a["agent"] == "evidence" for a in actions)
-            repair = bool(pending and (reasoning_needed or (search_allowed and evidence_needed)))
-            self.events.append(
-                dict(
-                    event="mh_repair_decision",
-                    triggered=repair,
-                    pending=pending,
-                    search_allowed=search_allowed,
-                    reasoning_needed=reasoning_needed,
-                    evidence_needed=evidence_needed,
-                    reason=(
-                        "no_pending"
-                        if not pending
-                        else "repair_requested"
-                        if repair
-                        else "evidence_missing_search_not_available"
-                    ),
-                )
-            )
+            repair, search = self.mh_repair_decision(pending, allow_retrieval)
             if not repair:
                 return self.snapshot()
-            self.recovery_rounds = 1
-            prior = deepcopy(self.obligations)
-            prev_sources, prev_proofs = self.visible.copy(), set(self.proofs)
-            if search_allowed and evidence_needed:
+            prior, previous = self.start_mh_repair()
+            if search:
                 self.recover(pending)
             revised = self.reasoning(
-                list(pending),
-                dump(dict(pending=pending, retrieval_allowed=search_allowed and evidence_needed)),
+                list(pending), dump(dict(pending=pending, retrieval_allowed=search))
             )
             if revised:
                 self.verify(revised, list(pending))
-                if not self.candidates[-1].get("assessment"):
-                    self.obligations = prior
-                    self.events.append(dict(event="mh_repair_failed", reason="no_valid_verdict"))
-            else:
-                self.events.append(dict(event="mh_repair_failed", reason="no_valid_revision"))
-            self.events.append(
-                dict(
-                    event="recovery_result",
-                    added_sources=sorted(self.visible - prev_sources),
-                    added_proofs=sorted(set(self.proofs) - prev_proofs),
-                    verified=[k for k in pending if self.obligations[k]["status"] == "verified"],
-                )
-            )
+            self.finish_mh_revision(prior, revised)
+            self.finish_recovery(pending, *previous)
             return self.snapshot()
-        if pending and not self.evidence_before_answer["supplement_used"]:
-            self.recovery_rounds = 1
-            self.events.append(dict(event="recovery", targets=pending))
-            prev_sources, prev_proofs = self.visible.copy(), set(self.proofs)
-            self.recover(pending)
+        if self.can_recover(pending):
+            prev_sources, prev_proofs = self.start_recovery(pending)
             revised = self.reasoning(list(pending), dump(dict(pending=pending)))
             remaining = self.verify(revised, list(pending)) if revised else pending
-            if (
-                self.route == "NR"
-                and remaining
-                and revised.get("missing")
-                and any(a["agent"] == "reasoning" for p in pending.values() for a in p["actions"])
-            ):
-                # A supported proof already returned no remaining obligation. Otherwise give
-                # Evidence one opportunity, even when the revised candidate had an expression.
-                self.events.append(dict(event="recovery_context_gap", missing=revised["missing"]))
-                self.recover(
-                    {
-                        key: dict(actions=[n for n in revised["missing"] if n["eo"] == key])
-                        for key in remaining
-                    }
-                )
+            if self.needs_context_gap(pending, revised, remaining):
+                self.recover_context_gap(revised, remaining)
                 revised = self.reasoning(
                     list(remaining), dump(dict(pending=remaining, missing=revised["missing"]))
                 )
                 if revised:
                     self.verify(revised, list(remaining))
-            self.events.append(
-                dict(
-                    event="recovery_result",
-                    added_sources=sorted(self.visible - prev_sources),
-                    added_proofs=sorted(set(self.proofs) - prev_proofs),
-                    verified=[k for k in pending if self.obligations[k]["status"] == "verified"],
-                )
-            )
+            self.finish_recovery(pending, prev_sources, prev_proofs)
         return self.snapshot()
+
+    def mh_repair_decision(self, pending, allow_retrieval=True):
+        search_allowed = allow_retrieval and not self.evidence_before_answer["supplement_used"]
+        actions = [a for p in pending.values() for a in p["actions"]]
+        reasoning_needed = any(a["agent"] == "reasoning" for a in actions)
+        evidence_needed = any(a["agent"] == "evidence" for a in actions)
+        repair = bool(pending and (reasoning_needed or (search_allowed and evidence_needed)))
+        self.events.append(
+            dict(
+                event="mh_repair_decision",
+                triggered=repair,
+                pending=pending,
+                search_allowed=search_allowed,
+                reasoning_needed=reasoning_needed,
+                evidence_needed=evidence_needed,
+                reason=(
+                    "no_pending"
+                    if not pending
+                    else "repair_requested"
+                    if repair
+                    else "evidence_missing_search_not_available"
+                ),
+            )
+        )
+        return repair, search_allowed and evidence_needed
+
+    def start_mh_repair(self):
+        self.recovery_rounds = 1
+        return deepcopy(self.obligations), (self.visible.copy(), set(self.proofs))
+
+    def finish_mh_revision(self, prior, revised):
+        if revised:
+            if not self.candidates[-1].get("assessment"):
+                self.obligations = prior
+                self.events.append(dict(event="mh_repair_failed", reason="no_valid_verdict"))
+        else:
+            self.events.append(dict(event="mh_repair_failed", reason="no_valid_revision"))
+
+    def can_recover(self, pending):
+        return bool(pending and not self.evidence_before_answer["supplement_used"])
+
+    def start_recovery(self, pending):
+        self.recovery_rounds = 1
+        self.events.append(dict(event="recovery", targets=pending))
+        prev_sources, prev_proofs = self.visible.copy(), set(self.proofs)
+        self.recover(pending)
+        return prev_sources, prev_proofs
+
+    def needs_context_gap(self, pending, revised, remaining):
+        return (
+            self.route == "NR"
+            and remaining
+            and revised.get("missing")
+            and any(a["agent"] == "reasoning" for p in pending.values() for a in p["actions"])
+        )
+
+    def recover_context_gap(self, revised, remaining):
+        self.events.append(dict(event="recovery_context_gap", missing=revised["missing"]))
+        self.recover(
+            {
+                key: dict(actions=[n for n in revised["missing"] if n["eo"] == key])
+                for key in remaining
+            }
+        )
+
+    def finish_recovery(self, pending, prev_sources, prev_proofs):
+        self.events.append(
+            dict(
+                event="recovery_result",
+                added_sources=sorted(self.visible - prev_sources),
+                added_proofs=sorted(set(self.proofs) - prev_proofs),
+                verified=[k for k in pending if self.obligations[k]["status"] == "verified"],
+            )
+        )
 
     def snapshot(self):
         claims = [c for eo in self.obligations.values() for c in eo.get("verified_claims", [])]

@@ -22,6 +22,8 @@ Trên terminal, chạy `docker compose up -d --wait`, mở [web demo](http://127
 
 Pipeline từ bản benchmark `5e93724`: Coordinator → Evidence → Reasoning → Calculator khi cần → Verifier → Final có nguồn. Giữ prompt, guide MH/NR, routing, retrieval và tối đa một recovery. SH guide được lưu, chưa bật.
 
+CLI hỏi đáp thông thường và web/Docker dùng LangGraph để điều phối các bước EO. Dùng `--runner classic` trên CLI khi cần đối chứng. Thí nghiệm NR `--paired-guide` dùng classic và ghi runner vào `batch-lock.json`. Hai vế chia sẻ EO và bằng chứng ban đầu, sau đó chạy riêng với guide công thức tắt và bật.
+
 ## Cài và hỏi trên Windows PowerShell
 
 Cần Python 3.12 (hỗ trợ từ 3.11), Internet và API key OpenAI.

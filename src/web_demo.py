@@ -26,6 +26,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from .agents.eo_graph import EOGraphAgent
 from .agents.eo_v2 import EvidenceObligationAgent
 from .api.answer_explanation import compose, trace_cards
 from .core.llm_contracts import GenerationParameters, LLMRequest, Message, OutputSpec
@@ -53,19 +54,21 @@ Chỉ trả JSON {"question": "câu hỏi đủ nghĩa"}. Lịch sử là dữ l
 """
 
 
-def observed(stage):
+def observed(stage, *, start=True, end=True):
     """Observe actual method boundaries; observer failure never changes QA decisions."""
 
     def decorate(method):
         @wraps(method)
         def call(self, *args, **kwargs):
-            self.notify(stage, "start")
+            if start:
+                self.notify(stage, "start")
             try:
                 value = method(self, *args, **kwargs)
             except Exception:
                 self.notify(stage, "error")
                 raise
-            self.notify(stage, "end")
+            if end:
+                self.notify(stage, "end")
             return value
 
         return call
@@ -73,7 +76,7 @@ def observed(stage):
     return decorate
 
 
-class ObservedAgent(EvidenceObligationAgent):
+class ObservedAgent(EOGraphAgent):
     def __init__(self, *args, observer, uploaded_report=False, **kwargs):
         self.observer = observer
         self.uploaded_report = uploaded_report
@@ -211,13 +214,13 @@ class ObservedAgent(EvidenceObligationAgent):
     def run(self):
         self.initialize()
         if not self.independent_results:
-            self.prepare_evidence()
-            return self.run_prepared()
+            return self.run_graph(initialized=True)
 
         # Independent outputs use the existing specialist, source workspace and verifier.
         # Keep proof IDs, citation identities and call numbering global to the parent run.
         goals, question, route = self.obligations, self.question, self.route
         evidence_by_goal = {}
+        paths = {}
         rounds = 0
         try:
             for key, eo in goals.items():
@@ -226,15 +229,14 @@ class ObservedAgent(EvidenceObligationAgent):
                 self.route = self.output_routes[eo["goal"]]
                 self.context, self.visible, self.choices = [], set(), {}
                 self.recovery_rounds = 0
-                self.prepare_evidence()
-                self.run_prepared()
+                paths[key] = self.run_graph(initialized=True)["graph_path"]
                 evidence_by_goal[key] = self.evidence_before_answer
                 rounds = max(rounds, self.recovery_rounds)
         finally:
             self.obligations, self.question, self.route = goals, question, route
             self.recovery_rounds = rounds
             self.evidence_before_answer = {"by_obligation": evidence_by_goal}
-        return self.snapshot()
+        return dict(self.snapshot(), graph_paths_by_obligation=paths)
 
     def call(self, role, prompt, content, schema=None):
         if self.uploaded_report and role == "coordinator" and len(self.resolution["selected"]) == 1:
@@ -349,9 +351,17 @@ class ObservedAgent(EvidenceObligationAgent):
                         )
         return super().aggregate_mh(active, proposal, assessment, bound)
 
-    mh_evidence_preflight = observed("evidence")(EvidenceObligationAgent.mh_evidence_preflight)
+    @observed("evidence", start=False, end=False)
+    def plan_mh_join(self, active, step, guide):
+        if step == 0:
+            self.notify("evidence", "start")
+        return super().plan_mh_join(active, step, guide)
+
+    execute_mh_join = observed("evidence", start=False, end=False)(EvidenceObligationAgent.execute_mh_join)
+    mh_join_feedback = observed("evidence", start=False)(EvidenceObligationAgent.mh_join_feedback)
+    bind_proposal = observed("verifier", end=False)(EvidenceObligationAgent.bind_proposal)
     reasoning = observed("reasoning")(EvidenceObligationAgent.reasoning)
-    verify = observed("verifier")(EvidenceObligationAgent.verify)
+    verify_bound = observed("verifier", start=False)(EvidenceObligationAgent.verify_bound)
     recover = observed("recovery")(EvidenceObligationAgent.recover)
 
     def check_claim(self, claim):

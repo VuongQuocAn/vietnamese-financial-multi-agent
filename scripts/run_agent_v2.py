@@ -299,13 +299,15 @@ def execute_case(
     return result
 
 
-def execute_group(rows, resolver, out, settings, budget, paired=False, formula_guide=True):
+def execute_group(rows, resolver, out, settings, budget, paired=False, formula_guide=True,
+                  agent_factory=EvidenceObligationAgent):
     hybrid = HybridRAGTool()
     try:
         for row in rows:
             if budget.stop:
                 break
-            execute_case(resolver, row, out, settings, hybrid, budget, paired, formula_guide)
+            execute_case(resolver, row, out, settings, hybrid, budget, paired, formula_guide,
+                         agent_factory=agent_factory)
     finally:
         hybrid.close()
 
@@ -324,7 +326,15 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--budget", type=parse_budget, default=LIMIT)
     parser.add_argument("--workers", type=int, default=1, choices=(1, 2, 3, 4))
+    parser.add_argument("--runner", "--nr-runner", choices=("classic", "langgraph"))
     args = parser.parse_args()
+    args.runner = args.runner or ("classic" if args.paired_guide else "langgraph")
+    agent_factory = EvidenceObligationAgent
+    if args.runner == "langgraph":
+        if args.paired_guide:
+            parser.error("--paired-guide requires the classic runner; omit --runner or use --runner classic")
+        from vietnamese_financial_multi_agent.agents.eo_graph import EOGraphAgent
+        agent_factory = EOGraphAgent
     if not Decimal("0") < args.budget <= Decimal("0.60"):
         parser.error("Budget must be positive and at most 0.60 USD.")
     if (args.pilot or args.manifest) and args.filing:
@@ -351,10 +361,10 @@ def main():
                 for row in read(args.manifest)["selected"]
             ]
         )
-        assert (len(rows) == 9 if args.paired_guide else 1 <= len(rows) <= 90) and len(
+        assert 1 <= len(rows) <= 90 and len(
             {r["id"] for r in rows}
         ) == len(rows)
-        assert all(r["type"] in {"NR"} if args.paired_guide else {"SH", "MH", "NR"} for r in rows)
+        assert all(r["type"] in ({"NR"} if args.paired_guide else {"SH", "MH", "NR"}) for r in rows)
         paths = {metadata.resolve(), corpus / "catalog-index.json"}
         for key in resolver.metadata:
             symbol, year = key.split("_")
@@ -378,6 +388,7 @@ def main():
         workers=args.workers,
         budget_usd=str(args.budget),
         cases=rows,
+        runner=args.runner,
         paired_guide=args.paired_guide,
         formula_guide=not args.no_formula_guide,
         metadata_sha256=sha(metadata),
@@ -385,7 +396,10 @@ def main():
             (path.relative_to(root).as_posix() if path.is_relative_to(root) else path.name): digest
             for path, digest in pinned.items()
         },
-        implementation={name: sha(ROOT / name) for name in CODE},
+        implementation={
+            name: sha(ROOT / name) for name in
+            (CODE + ["src/agents/eo_graph.py"] if args.runner == "langgraph" else CODE)
+        },
         v1=runtime(),
     )
     save(out / "batch-lock.json", cfg, settings.api_key)
@@ -407,6 +421,7 @@ def main():
                 budget,
                 args.paired_guide,
                 not args.no_formula_guide,
+                agent_factory,
             )
             for i in range(args.workers)
         ]
