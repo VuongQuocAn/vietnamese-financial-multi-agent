@@ -1,5 +1,25 @@
 # DACNTT — hỏi đáp báo cáo tài chính bằng EO
 
+## Chạy web demo bằng Docker
+
+1. Mở **Docker Desktop** ở chế độ Linux containers. Clone repo, mở thư mục vừa clone và bấm đúp **CHAY_DEMO.bat**. Khi web sẵn sàng, trình duyệt tự mở. Bạn có thể xem 7 PDF, đồ thị EF-EG và hội thoại mẫu Vicem Bao bì Bút Sơn gồm 5 lượt mà chưa cần key.
+2. Để hỏi câu mới, bấm **CAU_HINH_API_KEY.bat**, nhập OpenAI key của bạn và chọn Lưu. Model mặc định là `gpt-4o-mini`. Nhập thêm Gemini key nếu muốn OCR PDF mới. Đợi lượt đang xử lý kết thúc rồi bấm lại **CHAY_DEMO.bat** để áp dụng key.
+3. Bấm **DUNG_DEMO.bat** để dừng. Docker giữ PDF đã thêm và lịch sử trong volume của project. Mở lại bằng **CHAY_DEMO.bat**.
+
+```powershell
+git clone https://github.com/VuongQuocAn/vietnamese-financial-multi-agent.git
+cd vietnamese-financial-multi-agent
+.\CHAY_DEMO.bat
+```
+
+Máy chạy demo cần Docker Compose 2.24 trở lên và trình duyệt. Lần đầu cần Internet để build hai image, tải [kho truy xuất ViFinBench và LocalE5](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/releases/tag/eo-portable-assets-v1), [thư viện mẫu](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/releases/tag/eo-web-library-v1) và 7 PDF từ HNX. Backend kiểm SHA-256 trước khi dùng và dùng lại cache cho những lần sau.
+
+Trên terminal, chạy `docker compose up -d --wait`, mở [web demo](http://127.0.0.1:3080) và dùng `docker compose down` để dừng. Nếu cổng 3080 bận, đặt `$env:DACNTT_PORT='3081'` trước khi chạy. Người dùng terminal có thể sao chép `.env.example` thành `.env`, điền key rồi chạy lại lệnh `up`.
+
+**Tự kiểm.** Đính kèm `BBS_2025.pdf` và hỏi “Theo báo cáo tài chính năm 2025 của Công ty Cổ phần Vicem Bao bì Bút Sơn, doanh thu thuần của công ty là bao nhiêu?”. Giá trị đối chiếu là **450.474.531.227 VND**, bảng B02, trang PDF 7. Khi chat mới không đính kèm PDF, hệ thống tìm trong 41 báo cáo ViFinBench và citation mở nguồn JSON.
+
+## Pipeline và CLI nghiên cứu
+
 Pipeline từ bản benchmark `5e93724`: Coordinator → Evidence → Reasoning → Calculator khi cần → Verifier → Final có nguồn. Giữ prompt, guide MH/NR, routing, retrieval và tối đa một recovery. SH guide được lưu, chưa bật.
 
 ## Cài và hỏi trên Windows PowerShell

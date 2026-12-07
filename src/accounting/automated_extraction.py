@@ -152,6 +152,31 @@ def column_period_evidence(header, context, statement_type):
     )
 
 
+def observed_table_width(table):
+    """Accept an off-by-one width only for an unambiguous, fully positioned grid."""
+    width = len(table.headers)
+    if width != table.columns + 1 or not table.cells:
+        return table.columns
+    # A multi-tier or repeated header needs a source reading, not a width guess.
+    if (
+        {h.row for h in table.headers} != {0}
+        or {h.column for h in table.headers} != set(range(width))
+        or any(h.reading != "observed" or not (h.text or "").strip() for h in table.headers)
+        or len({h.text.strip().casefold() for h in table.headers}) != width
+        or table.label_column == table.code_column
+        or max(table.label_column, table.code_column) >= width
+    ):
+        return table.columns
+    rows = {}
+    for cell in table.cells:
+        if cell.row is None or not 0 < cell.row < table.rows or cell.column is None:
+            return table.columns
+        rows.setdefault(cell.row, []).append(cell.column)
+    if all(sorted(columns) == list(range(width)) for columns in rows.values()):
+        return width
+    return table.columns
+
+
 def validate_automated_extraction(image, record: dict, *, source_inventory=None) -> dict:
     """Validate semantic associations in one image-bound Gateway response.
 
@@ -206,10 +231,50 @@ def validate_automated_extraction(image, record: dict, *, source_inventory=None)
     bindings = Counter()
     diagnostics = []
     structure = []
+    normalizations = []
     if not page.tables:
         diagnostics.append("tables_missing")
     for ti, table in enumerate(page.tables):
         prefix = f"/tables/{ti}"
+        # Some OCR replies count only data rows, while their coordinates include header row 0.
+        # Accept this only when the physical positions describe the entire declared rectangle.
+        if (
+            len(table.headers) == table.columns
+            and {h.row for h in table.headers} == {0}
+            and {h.column for h in table.headers} == set(range(table.columns))
+            and all(h.reading == "observed" and (h.text or "").strip() for h in table.headers)
+            and len(table.cells) == table.rows * table.columns
+            and all(
+                c.row is not None
+                and 1 <= c.row <= table.rows
+                and c.column is not None
+                and 0 <= c.column < table.columns
+                for c in table.cells
+            )
+            and len({(c.row, c.column) for c in table.cells}) == len(table.cells)
+        ):
+            normalizations.append(
+                dict(
+                    table=ti,
+                    field="rows",
+                    original=table.rows,
+                    normalized=table.rows + 1,
+                    reason="complete_body_grid_excludes_header",
+                )
+            )
+            table = table.model_copy(update={"rows": table.rows + 1})
+        width = observed_table_width(table)
+        if width != table.columns:
+            normalizations.append(
+                dict(
+                    table=ti,
+                    field="columns",
+                    original=table.columns,
+                    normalized=width,
+                    reason="complete_positioned_grid",
+                )
+            )
+            table = table.model_copy(update={"columns": width})
         roles = column_roles(table)
         structure.extend(dict(table=ti, column=col, role=role) for col, role in roles.items())
         positions = Counter((c.row, c.column) for c in [*table.headers, *table.cells])
@@ -228,6 +293,8 @@ def validate_automated_extraction(image, record: dict, *, source_inventory=None)
             )
         ):
             table_issues.append("table_position_conflict")
+        if any(h.column is None or h.row is None for h in table.headers):
+            table_issues.append("unknown_header_position")
         header_columns = Counter(h.column for h in table.headers)
         if not table.headers:
             diagnostics.append(f"table_{ti}:headers_missing")
@@ -365,11 +432,18 @@ def validate_automated_extraction(image, record: dict, *, source_inventory=None)
         completeness=assess_row_completeness(page, image.identity, source_inventory),
         links=[link.model_dump(mode="json") for link in links],
         issues=[*page_issues, *diagnostics],
+        **({"normalizations": normalizations} if normalizations else {}),
     )
 
 
 def extract_financial_page(
-    service, page, *, credential_ref: str, model: str = MODEL, target: str | None = None
+    service,
+    page,
+    *,
+    credential_ref: str,
+    model: str = MODEL,
+    target: str | None = None,
+    feedback: str | None = None,
 ) -> dict:
     """One bounded request via the shared Gateway; no runtime ManualReview."""
     image = page.image
@@ -394,6 +468,13 @@ def extract_financial_page(
         "include per-share items even when their unit differs from monetary rows. "
         "If the bottom boundary or any row cannot be read, say so in limitations."
     )
+    if feedback:
+        prompt += (
+            " Read the same full page again. The previous structural check found: "
+            + feedback
+            + ". Recheck physical header tiers, label/code/notes, both period columns and "
+            "each body coordinate against the image. Return all tables, retaining legible cells."
+        )
     if target:
         prompt += (
             " Targeted recovery: return only rows needed for the following target, "

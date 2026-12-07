@@ -24,6 +24,21 @@ OPENAI_PRICING = {
     DEFAULT_OPENAI_MODEL: (Decimal("0.15"), Decimal("0.075"), Decimal("0.60")),
 }
 
+
+def token_cost(usage, rates):
+    """Use rates in the caller's units. Optional fourth rate covers cache writes."""
+    details = usage.get("prompt_tokens_details") or {}
+    cached = details.get("cached_tokens", 0)
+    cost = (
+        (usage["prompt_tokens"] - cached) * rates[0]
+        + cached * rates[1]
+        + usage["completion_tokens"] * rates[2]
+    )
+    if len(rates) == 4:
+        cost += details.get("cache_write_tokens", 0) * (rates[3] - rates[0])
+    return cost
+
+
 _OMIT_KEY = "__dacntt_omitted"
 _OMIT = {_OMIT_KEY: True}
 _OMIT_SCHEMA = {
@@ -239,6 +254,10 @@ class OpenAIAdapter(ChatCompletionsAdapter):
         payload, timeout = self._message_payload(request)
         if "max_tokens" in payload:
             payload["max_completion_tokens"] = payload.pop("max_tokens")
+        if request.model.model in {"gpt-6-luna", "gpt-6.2-sol"}:
+            payload.pop("temperature", None)
+            payload.pop("top_p", None)
+            payload["reasoning_effort"] = "none" if request.model.model == "gpt-6-luna" else "low"
         spec = request.output_spec
         if spec is not None and spec.format == "json":
             schema = self._schema(spec)

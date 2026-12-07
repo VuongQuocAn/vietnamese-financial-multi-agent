@@ -27,6 +27,12 @@ from .hybrid_rag import SearchHybridEvidenceRequest
 
 CELL = re.compile(r"(T[0-9]+)R([1-9][0-9]*)C([1-9][0-9]*)")
 SOURCE_ID = re.compile(r"\b(?:T\d+(?:\s*R\d+(?:\s*C\d+)?)?|[DF]\d+)\b", re.I)
+FORM_TITLES = {
+    "b01": "bang can doi ke toan",
+    "b02": "bao cao ket qua hoat dong kinh doanh",
+    "b03": "bao cao luu chuyen tien te",
+}
+
 NUMBER = re.compile(r"(?<![\w.,/])[-−]?\d+(?:[.,]\d+)*(?![\w/])")
 UNIT = re.compile(r"^\s*(%|VND\b|VNĐ\b|đồng\b|lần\b|ngày\b|điểm\b|cổ phiếu\b|cổ phần\b)", re.I)
 ROW = re.compile(r"(T[0-9]+)R([1-9][0-9]*)(?:C([1-9][0-9]*))?")
@@ -335,13 +341,8 @@ class EvidenceWorkspace:
         """Retrieve tables by real headings/form codes before general retrieval (not a release gate)."""
         heading = normalize_search(section)
         # Canonical accounting form names, including OCR spacing in the form number.
-        forms = {
-            "b01": "bang can doi ke toan",
-            "b02": "bao cao ket qua hoat dong kinh doanh",
-            "b03": "bao cao luu chuyen tien te",
-        }
         aliases = {heading}
-        for code, name in forms.items():
+        for code, name in FORM_TITLES.items():
             if heading.replace(" ", "").startswith(code) or name in heading:
                 aliases.update((code, f"b {code[1:]}", name))
         results = []
