@@ -1,0 +1,57 @@
+{
+  "version": "eo-web-library-v1",
+  "url": "https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/releases/download/eo-web-library-v1/library-seed.zip",
+  "bytes": 10180606,
+  "sha256": "038d5ee67471612c97d72fcc3715b5bf1af8c78def58222dd21b120ca61bc39a",
+  "pdfs": [
+    {
+      "filename": "BBS_2021.pdf",
+      "url": "https://owa.hnx.vn/ftp///cims/2022/3_W2/000000011274406_BAO_CAO_TAI_CHINH.pdf",
+      "sha256": "bcf81efa8b41b7dc5221ce6cd12b7a62bdbf97ae52983c1e7ae58789e2740353",
+      "bytes": 10496631,
+      "document": "d726b1a0-8f7f-48c0-a24e-db82a3051cd1"
+    },
+    {
+      "filename": "BBS_2022.pdf",
+      "url": "https://owa.hnx.vn/ftp///cims/2023/3_W4/000000012369939_BCTCKT_nam_2022.pdf",
+      "sha256": "480854b56c27737c9327e3f7650f8f6fde84fbcaab552b83dbbe72431c9da0ee",
+      "bytes": 16461747,
+      "document": "9179fba4-7d22-4eaf-b6a7-fd57cb6a8503"
+    },
+    {
+      "filename": "BBS_2023.pdf",
+      "url": "https://owa.hnx.vn/ftp///cims/2024/3_W4/000000013501050_BCTC_da_kiem_toan_nam_2023_0001.pdf",
+      "sha256": "81d8035271a11a7421141dd8a4ce82c8280add30a8f75db35584c30b57d55a9a",
+      "bytes": 16498202,
+      "document": "b3ea07a6-6042-48cb-94f8-98993f2a1442"
+    },
+    {
+      "filename": "BBS_2024.pdf",
+      "url": "https://owa.hnx.vn/ftp///cims/2025/3_W4/000000014663458_VI_Baocaotaichinh_Kiemtoan_2024.pdf",
+      "sha256": "f4e696a85c65f33cb1a1fa982dbfc6b3dccb5a227d14084d5f02b0d673f57c54",
+      "bytes": 15804409,
+      "document": "237e6171-fc92-4958-a917-36e8be3db692"
+    },
+    {
+      "filename": "BBS_2025.pdf",
+      "url": "https://owa.hnx.vn/ftp///cims/2026/3_W4/000000016026803_BCTC_TIENG_VIET.pdf",
+      "sha256": "6c261d2a1328daa267976d615282f1841b8daaf64e8ab534c21e19a73a149ce1",
+      "bytes": 14501790,
+      "document": "0766b586-e7f0-430f-8a38-20cf60992d41"
+    },
+    {
+      "filename": "BCC_2024.pdf",
+      "url": "https://owa.hnx.vn/ftp///cims/2025/3_W2/000000014592541_VI_Baocaotaichinhhopnhat_2024_signed.pdf",
+      "sha256": "866d6c9e212079c47974bddb2bdf0305ecf40008950a23fa5af856d50ee4ab5b",
+      "bytes": 13850643,
+      "document": "42c7c402-3001-4514-ab62-a22e1a11ea42"
+    },
+    {
+      "filename": "BCC_2025.pdf",
+      "url": "https://owa.hnx.vn/ftp///cims/2026/3_W2/000000015975575_VI_Baocaotaichinhrieng_2025_signed.pdf",
+      "sha256": "91acbf554b287dc81cdfe256d19249a8cd5484197fcd2a71dc1aa3088f1bb214",
+      "bytes": 8286128,
+      "document": "c21e46cc-4750-408b-9b2f-a8bd0620eb89"
+    }
+  ]
+}

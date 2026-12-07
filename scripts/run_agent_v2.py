@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -21,6 +22,7 @@ from vietnamese_financial_multi_agent.core.openai_adapter import (
     OPENAI_PRICING,
     OpenAIAdapter,
     OpenAISettings,
+    token_cost,
 )
 from vietnamese_financial_multi_agent.core.runtime_assets import ensure_assets
 from vietnamese_financial_multi_agent.tools.eo_v2_evidence import (
@@ -113,11 +115,10 @@ class Budget:
 
     def reserve(self, data, limit):
         # Count each UTF-8 byte plus framing as a conservative upper bound on input tokens.
-        maximum = (
-            ((len(data) + 1024) * self.rates[0] + limit * self.rates[2])
-            if self.rates
-            else Decimal("0")
-        )
+        maximum = Decimal("0")
+        if self.rates:
+            input_price = self.rates[3] if len(self.rates) == 4 else self.rates[0]
+            maximum = (len(data) + 1024) * input_price + limit * self.rates[2]
         with self.condition:
             while (
                 not self.stop
@@ -143,11 +144,7 @@ class Budget:
             if usage and "prompt_tokens" in usage and "completion_tokens" in usage:
                 if self.rates is None:
                     return None
-                cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0)
-                actual = (Decimal(usage["prompt_tokens"]) - Decimal(cached)) * self.rates[
-                    0
-                ] + Decimal(cached) * self.rates[1]
-                actual += usage["completion_tokens"] * self.rates[2]
+                actual = token_cost(usage, self.rates)
                 self.total += actual
                 return str(actual)
             if status is None or status == 200:
@@ -155,7 +152,61 @@ class Budget:
         return None
 
 
-def execute_case(resolver, row, out, settings, hybrid, budget, paired=False, formula_guide=True):
+@contextmanager
+def recorded_gateway(settings, budget, wire, directory):
+    with httpx.HTTPTransport(retries=0, trust_env=False) as transport:
+
+        def send(request):
+            body = json.loads(request.content)
+            if (
+                request.url != httpx.URL(settings.base_url + "/chat/completions")
+                or body["model"] != settings.model
+            ):
+                raise httpx.RequestError("different_provider_or_model")
+            reserve = budget.reserve(request.content, body["max_completion_tokens"])
+            index = len(wire) + 1
+            call_start = perf_counter()
+            raw, parsed, status = None, None, None
+            try:
+                save(directory() / f"{index:02d}-request.json", body, settings.api_key)
+                raw = transport.handle_request(request)
+                raw.read()
+                status = raw.status_code
+                if settings.api_key.encode() in raw.content:
+                    raise httpx.RequestError("credential_detected_in_response")
+                (directory() / f"{index:02d}-response.json").write_bytes(raw.content)
+                try:
+                    parsed = raw.json()
+                except ValueError:
+                    parsed = {}
+                if status in {401, 403, 429} or (status is not None and status >= 500):
+                    with budget.lock:
+                        budget.stop = f"incompatible_provider_response_{status}"
+                    raise httpx.RequestError(budget.stop)
+                return raw
+            finally:
+                usage = (parsed or {}).get("usage")
+                cost = budget.finish(reserve, usage, status)
+                wire.append(
+                    dict(
+                        index=index,
+                        http_status=status,
+                        model=(parsed or {}).get("model"),
+                        usage=usage,
+                        seconds=perf_counter() - call_start,
+                        cost_usd=cost,
+                    )
+                )
+
+        with httpx.Client(transport=httpx.MockTransport(send), trust_env=False) as client:
+            gateway = SharedLLMGateway({"openai": OpenAIAdapter(settings, client=client)})
+            yield gateway
+
+
+def execute_case(
+    resolver, row, out, settings, hybrid, budget, paired=False, formula_guide=True,
+    *, agent_factory=EvidenceObligationAgent, resolve_question=None,
+):
     target = out / row["id"]
     target.mkdir()
     pair_root = target
@@ -167,108 +218,68 @@ def execute_case(resolver, row, out, settings, hybrid, budget, paired=False, for
     agent = None
     try:
         sources = EvidenceWorkspace(resolver, hybrid)
-        with httpx.HTTPTransport(retries=0, trust_env=False) as transport:
-
-            def send(request):
-                body = json.loads(request.content)
-                if (
-                    request.url != httpx.URL(settings.base_url + "/chat/completions")
-                    or body["model"] != settings.model
-                ):
-                    raise httpx.RequestError("different_provider_or_model")
-                reserve = budget.reserve(request.content, body["max_completion_tokens"])
-                index = len(wire) + 1
-                call_start = perf_counter()
-                raw, parsed, status = None, None, None
-                try:
-                    save(target / f"{index:02d}-request.json", body, settings.api_key)
-                    raw = transport.handle_request(request)
-                    raw.read()
-                    status = raw.status_code
-                    if settings.api_key.encode() in raw.content:
-                        raise httpx.RequestError("credential_detected_in_response")
-                    (target / f"{index:02d}-response.json").write_bytes(raw.content)
-                    try:
-                        parsed = raw.json()
-                    except ValueError:
-                        parsed = {}
-                    if status in {401, 403, 429} or (status is not None and status >= 500):
-                        with budget.lock:
-                            budget.stop = f"incompatible_provider_response_{status}"
-                        raise httpx.RequestError(budget.stop)
-                    return raw
-                finally:
-                    usage = (parsed or {}).get("usage")
-                    cost = budget.finish(reserve, usage, status)
-                    wire.append(
-                        dict(
-                            index=index,
-                            http_status=status,
-                            model=(parsed or {}).get("model"),
-                            usage=usage,
-                            seconds=perf_counter() - call_start,
-                            cost_usd=cost,
-                        )
-                    )
-
-            with httpx.Client(transport=httpx.MockTransport(send), trust_env=False) as client:
-                gateway = SharedLLMGateway({"openai": OpenAIAdapter(settings, client=client)})
-                agent = EvidenceObligationAgent(
-                    gateway,
-                    sources,
-                    row["question"],
-                    uuid4().hex,
-                    row.get("filing"),
-                    formula_guide=formula_guide and not paired,
-                    model=settings.model,
+        with recorded_gateway(settings, budget, wire, lambda: target) as gateway:
+            if resolve_question is not None:
+                original_question = row["question"]
+                row = dict(row, question=resolve_question(gateway, original_question))
+                row["original_question"] = original_question
+            agent = agent_factory(
+                gateway,
+                sources,
+                row["question"],
+                uuid4().hex,
+                row.get("filing"),
+                formula_guide=formula_guide and not paired,
+                model=settings.model,
+            )
+            if not paired:
+                result = agent.run()
+            else:
+                agent.prepare()
+                shared = agent.snapshot()
+                shared.update(item=row, api=wire, seconds=perf_counter() - started)
+                save(target / "result.json", shared, settings.api_key)
+                # Each branch owns its mutable request-local workspace, obligations and trace.
+                other = deepcopy(
+                    agent, {id(gateway): gateway, id(resolver): resolver, id(hybrid): hybrid}
                 )
-                if not paired:
-                    result = agent.run()
-                else:
-                    agent.prepare()
-                    shared = agent.snapshot()
-                    shared.update(item=row, api=wire, seconds=perf_counter() - started)
-                    save(target / "result.json", shared, settings.api_key)
-                    # Each branch owns its mutable request-local workspace, obligations and trace.
-                    other = deepcopy(
-                        agent, {id(gateway): gateway, id(resolver): resolver, id(hybrid): hybrid}
-                    )
-                    other.request_id = uuid4().hex
-                    other.formula_guide = True
-                    results = {}
-                    for label, branch in (("A", agent), ("B", other)):
-                        target = pair_root / label
-                        target.mkdir()
-                        wire = []
-                        branch_start = perf_counter()
-                        try:
-                            branch_result = branch.run_prepared()
-                        except Exception as error:
-                            branch_result = branch.snapshot()
-                            detail = (
-                                str(error).replace(settings.api_key, "[redacted]")
-                                if settings.api_key
-                                else str(error)
-                            )
-                            branch_result.update(
-                                status="technical_failure",
-                                error=type(error).__name__,
-                                detail=detail,
-                            )
+                other.request_id = uuid4().hex
+                other.formula_guide = True
+                results = {}
+                for label, branch in (("A", agent), ("B", other)):
+                    target = pair_root / label
+                    target.mkdir()
+                    # The recorder holds this list for the lifetime of the shared gateway.
+                    wire.clear()
+                    branch_start = perf_counter()
+                    try:
+                        branch_result = branch.run_prepared()
+                    except Exception as error:
+                        branch_result = branch.snapshot()
+                        detail = (
+                            str(error).replace(settings.api_key, "[redacted]")
+                            if settings.api_key
+                            else str(error)
+                        )
                         branch_result.update(
-                            item=row,
-                            api=wire,
-                            seconds=perf_counter() - branch_start,
-                            branch=label,
-                            shared="../shared/result.json",
+                            status="technical_failure",
+                            error=type(error).__name__,
+                            detail=detail,
                         )
-                        save(target / "result.json", branch_result, settings.api_key)
-                        results[label] = branch_result["status"]
-                        print(
-                            f"{row['id']} {label} {branch_result['status']} {len(wire)} calls",
-                            flush=True,
-                        )
-                    return results
+                    branch_result.update(
+                        item=row,
+                        api=wire,
+                        seconds=perf_counter() - branch_start,
+                        branch=label,
+                        shared="../shared/result.json",
+                    )
+                    save(target / "result.json", branch_result, settings.api_key)
+                    results[label] = branch_result["status"]
+                    print(
+                        f"{row['id']} {label} {branch_result['status']} {len(wire)} calls",
+                        flush=True,
+                    )
+                return results
     except Exception as error:
         result = agent.snapshot() if agent else {}
         detail = str(error)

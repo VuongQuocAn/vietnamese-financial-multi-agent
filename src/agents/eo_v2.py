@@ -10,6 +10,7 @@ from ..core.llm_contracts import GenerationParameters, LLMRequest, Message, Outp
 from ..evidence.json_catalog import resolve_pointer
 from ..evidence.search import normalize_search, rank_search_candidates
 from ..tools.eo_v2_evidence import (
+    FORM_TITLES,
     NUMBER,
     calculate,
     citation_key,
@@ -477,6 +478,8 @@ def display_value(value, unit):
 
 
 class EvidenceObligationAgent:
+    independent_results = False
+
     def __init__(self, gateway, workspace, question, request_id, filing=None, formula_guide=True, model=MODEL):
         self.model = model
         self.gateway, self.workspace = gateway, workspace
@@ -537,6 +540,11 @@ class EvidenceObligationAgent:
         hits = rank_search_candidates(rows, queries, top_k=2)[:2]
         return "\n".join(rows[i] for i in hits)
 
+    def execution_route(self, route, goals):
+        if route == "MH" and goals and all(g.get("result") == "calculation" for g in goals):
+            return "NR"
+        return route
+
     def initialize(self):
         fixed, options = self.resolution["selected"], self.resolution["options"]
         if not options:
@@ -559,9 +567,10 @@ class EvidenceObligationAgent:
         if self.route not in {"SH", "MH", "NR"}:
             return
         goals = proposal.get("obligations") or []
-        if self.route == "MH" and goals and all(g.get("result") == "calculation" for g in goals):
-            self.events.append(dict(event="calculation_route", coordinator_route="MH", route="NR"))
-            self.route = "NR"
+        route = self.execution_route(self.route, goals)
+        if route != self.route:
+            self.events.append(dict(event="calculation_route", coordinator_route=self.route, route=route))
+            self.route = route
         selected = fixed or [alias for alias in proposal.get("filings", []) if alias in options]
         reason = "metadata_match" if fixed else "coordinator"
         if not selected and proposal.get("obligations"):
@@ -644,7 +653,7 @@ class EvidenceObligationAgent:
                     section=sections[0] if len(sections) == 1 else "",
                 )
             ]
-        if self.route == "MH":
+        if self.route == "MH" and not self.independent_results:
             evidence = [g for g in goals if g.get("result", "evidence") == "evidence"]
             if evidence:
                 calculations = [g for g in goals if g.get("result") == "calculation"]
@@ -2053,12 +2062,16 @@ class EvidenceObligationAgent:
     @staticmethod
     def headings(source):
         """Exact normalized metadata labels, not a semantic classifier."""
-        return {
+        headings = {
             normalize_search(line)
             for text in [source.get("title") or "", *source.get("preceding_text", [])]
             for line in text.splitlines()
             if len(normalize_search(line).split()) >= 3
         }
+        code = normalize_search(source.get("title") or "").replace(" ", "")
+        if code in FORM_TITLES:
+            headings.update((code, FORM_TITLES[code]))
+        return headings
 
     def proof_issue(self, item):
         proof = self.proofs.get(item.get("proof"))
@@ -2124,7 +2137,23 @@ class EvidenceObligationAgent:
         named = {h for h in displayed if f" {h} " in question}
         section = normalize_search(requirement.get("section", ""))
         if section and f" {section} " in question:
-            named.add(section.removeprefix("bang "))
+            # A planner can put a row label in the section field. A visible metric
+            # alone does not constrain the title of the table containing it.
+            labels = [
+                normalize_search(str(src["row"][0]))
+                for item in items for src in item["sources"] if src.get("row")
+            ]
+            for citation in citations:
+                value = citation.get("source_value")
+                rows = value.get("rows", []) if isinstance(value, dict) else []
+                if isinstance(value, list):
+                    rows = [value]
+                labels.extend(normalize_search(str(row[0])) for row in rows if row)
+            explicit_title = section.startswith(("bang ", "bao cao ", "thuyet minh ")) or (
+                f" bang {section} " in question or f" bao cao {section} " in question
+            )
+            if explicit_title or not any(f" {section} " in f" {label} " for label in labels):
+                named.add(section.removeprefix("bang "))
         if len(requested) == 1 and actual == requested:
             named -= scope_titles
         if named:
@@ -3092,6 +3121,9 @@ class EvidenceObligationAgent:
 
     def prepare(self):
         self.initialize()
+        self.prepare_evidence()
+
+    def prepare_evidence(self):
         if not self.obligations:
             return
         active = list(self.obligations)

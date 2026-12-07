@@ -1,0 +1,15 @@
+**
+!requirements.lock.txt
+!pyproject.toml
+!README.md
+!src/
+!src/**
+!schemas/
+!schemas/**
+!configs/
+!configs/**
+!scripts/
+!scripts/**
+**/.env*
+**/__pycache__
+**/*.pyc
