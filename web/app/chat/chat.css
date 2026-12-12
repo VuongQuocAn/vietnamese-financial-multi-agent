@@ -769,8 +769,14 @@
     max-width: 94%;
     padding: 10px 14px;
   }
-  .chat-file-title {
-    flex-wrap: wrap;
+  .workspace .chat-file-title {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    row-gap: 5px;
+    margin-bottom: 5px;
+  }
+  .chat-file-title > span {
+    grid-column: 2;
   }
   .answer-actions {
     gap: 4px;
@@ -798,7 +804,7 @@
     min-height: 44px;
   }
   .chat-file-title strong {
-    flex: 1;
+    grid-column: 2 / -1;
   }
 }
 @media (max-height: 590px) {
