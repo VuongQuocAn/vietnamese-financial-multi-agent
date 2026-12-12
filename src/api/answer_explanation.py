@@ -159,7 +159,11 @@ def trace_cards(run):
     sources = {s["number"]: s for s in data["sources"]}
     cards = []
     for eo, summary in zip(result["obligations"], data["obligations"], strict=True):
-        events = [e for e in result["events"] if e.get("eo") == eo["id"]]
+        outputs = {o["id"] for o in eo.get("outputs", [])}
+        events = [
+            e for e in result["events"]
+            if e.get("eo") == eo["id"] or e.get("output") in outputs
+        ]
         refs = list(dict.fromkeys(n for c in summary["claims"] for n in c["citations"]))
         target = {re.sub(r"^(T\d+)R.*", r"\1", result["citations"][n - 1]["id"]) for n in refs}
         steps = []
@@ -210,7 +214,7 @@ def trace_cards(run):
                 choices=choices,
                 recovery=any(
                     e.get("event") == "recovery"
-                    and str(eo["id"]) in {str(k) for k in e.get("targets", [])}
+                    and ({str(eo["id"])} | outputs).intersection(str(k) for k in e.get("targets", []))
                     for e in result["events"]
                 )
                 or any(s["phase"] == "verification" for s in steps),

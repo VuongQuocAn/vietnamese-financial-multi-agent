@@ -116,6 +116,12 @@ function SourceRow({
 }
 export default function GraphExplorer() {
   const params = useSearchParams();
+  const key = ["run", "document", "attempt", "filing"].map(k => params.get(k)).join("|");
+  return <ReportGraph key={key} />;
+}
+
+function ReportGraph() {
+  const params = useSearchParams();
   const session = params.get("session"),
     run = params.get("run"),
     doc = params.get("document"),
@@ -135,8 +141,8 @@ export default function GraphExplorer() {
   const [runData, setRunData] = useState<Run>();
   const [graph, setGraph] = useState<GraphData>();
   const [directory, setDirectory] = useState<Directory>();
-  const [loading, setLoading] = useState(false),
-    [error, setError] = useState("");
+  const [reportError, setError] = useState("");
+  const [regionError, setRegionError] = useState<{key: string; message: string}>();
   const visited = useRef(new Map<string, GraphData>());
   const [loadedKey, setLoadedKey] = useState("");
   const citation = params.get("citation");
@@ -172,8 +178,6 @@ export default function GraphExplorer() {
   }, []);
   useEffect(() => {
     let alive = true;
-    setRunData(undefined);
-    setFilename("");
     if (doc)
       api<{ filename: string }>("/documents/" + doc)
         .then((d) => {
@@ -196,18 +200,12 @@ export default function GraphExplorer() {
   }, [doc, run]);
   // A menu link from a chat/PDF may carry only the run or document reference.
   // Resolve its pinned filing before requesting a directory.
+  const resolved = runData?.result?.citations?.find(c => c.report?.document === doc)?.report ||
+    runData?.result?.report || reports.find(r => doc && r.document === doc && r.attempt === attempt);
+  const alias = resolved?.filing || runData?.result?.citations?.[0]?.filing;
+  const unresolved = doc && !filing && reports.length > 0 && (!run || runData) && !alias;
   useEffect(() => {
-    if (filing || !reports.length || (run && !runData)) return;
-    const pinned = runData?.result?.citations.find(c => c.report?.document === doc)?.report || runData?.result?.report;
-    const known = reports.find(
-      (r) => doc && r.document === doc && r.attempt === attempt,
-    );
-    const resolved = pinned || known;
-    const alias = resolved?.filing || runData?.result?.citations?.[0]?.filing;
-    if (!alias && doc) {
-      setError("Chưa xác định được báo cáo của phiên tài liệu này.");
-      return;
-    }
+    if (filing || !reports.length || (run && !runData) || unresolved) return;
     const q = new URLSearchParams({
       filing: alias || reports[0].filing,
       scope: "report",
@@ -219,7 +217,7 @@ export default function GraphExplorer() {
     if (run) q.set("run", run);
     if (session) q.set("session", session);
     router.replace("/graph?" + q, { scroll: false });
-  }, [filing, reports, doc, attempt, run, runData, session, router]);
+  }, [filing, reports, run, runData, session, router, unresolved, resolved, alias]);
   const base = new URLSearchParams({ filing });
   if (doc && attempt) {
     base.set("document", doc);
@@ -228,8 +226,6 @@ export default function GraphExplorer() {
   const directoryKey = base.toString();
   useEffect(() => {
     let alive = true;
-    setDirectory(undefined);
-    setError("");
     if (filing)
       api<Directory>("/graph?scope=report&" + directoryKey)
         .then((data) => {
@@ -252,8 +248,6 @@ export default function GraphExplorer() {
   useEffect(() => {
     if (!filing || scope !== "region") return;
     let alive = true;
-    setLoading(true);
-    setError("");
     const cached = visited.current.get(queryKey);
     (cached ? Promise.resolve(cached) : api<GraphData>("/graph?" + queryKey))
       .then((g) => {
@@ -261,20 +255,21 @@ export default function GraphExplorer() {
           if (visited.current.size >= 12)
             visited.current.delete(visited.current.keys().next().value!);
           visited.current.set(queryKey, g);
+          setRegionError(undefined);
           setGraph(g);
           setLoadedKey(queryKey);
         }
       })
       .catch((e) => {
-        if (alive) setError(e.message);
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
+        if (alive) setRegionError({key: queryKey, message: e.message});
       });
     return () => {
       alive = false;
     };
   }, [filing, queryKey, scope]);
+  const error = reportError || (unresolved ? "Chưa xác định được báo cáo của phiên tài liệu này." :
+    scope === "region" && regionError?.key === queryKey ? regionError.message : "");
+  const loading = scope === "region" && loadedKey !== queryKey && !error;
   const selected = wanted || graph?.selected || "";
   const n =
     scope === "region" && loadedKey === queryKey

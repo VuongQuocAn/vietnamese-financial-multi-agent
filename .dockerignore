@@ -9,7 +9,9 @@
 !configs/
 !configs/**
 !scripts/
-!scripts/**
+!scripts/docker_demo.py
+!scripts/run_web_demo.py
+!scripts/run_agent_v2.py
 **/.env*
 **/__pycache__
 **/*.pyc

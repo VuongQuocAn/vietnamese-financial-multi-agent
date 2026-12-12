@@ -26,8 +26,9 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from .agents.eo_graph import EOGraphAgent
+from .agents.eo_graph import EOGraphAgent, HybridAgent
 from .agents.eo_v2 import EvidenceObligationAgent
+from .agents.qa_v2 import OutputExecutor
 from .api.answer_explanation import compose, trace_cards
 from .core.llm_contracts import GenerationParameters, LLMRequest, Message, OutputSpec
 from .core.openai_adapter import OPENAI_PRICING, OpenAISettings, token_cost
@@ -76,7 +77,7 @@ def observed(stage, *, start=True, end=True):
     return decorate
 
 
-class ObservedAgent(EOGraphAgent):
+class WebObservation:
     def __init__(self, *args, observer, uploaded_report=False, **kwargs):
         self.observer = observer
         self.uploaded_report = uploaded_report
@@ -202,19 +203,10 @@ class ObservedAgent(EOGraphAgent):
                         remaining -= len(body) + 2
         return super().acquire(demands, phase, budget, seeded)
 
-    def execution_route(self, route, goals):
-        self.independent_results = (
-            bool(getattr(self, "output_routes", {}))
-            and len(goals) > 1 and any(g.get("result") == "calculation" for g in goals)
-        )
-        if self.independent_results:
-            return "MH"
-        return super().execution_route(route, goals)
-
     def run(self):
         self.initialize()
         if not self.independent_results:
-            return self.run_graph(initialized=True)
+            return self.run_initialized()
 
         # Independent outputs use the existing specialist, source workspace and verifier.
         # Keep proof IDs, citation identities and call numbering global to the parent run.
@@ -375,6 +367,56 @@ class ObservedAgent(EOGraphAgent):
             raise
         self.notify("calculator", "error" if value["issue"] else "end")
         return value
+
+
+class ObservedAgent(WebObservation, EOGraphAgent):
+    def execution_route(self, route, goals):
+        self.independent_results = (
+            bool(getattr(self, "output_routes", {}))
+            and len(goals) > 1 and any(g.get("result") == "calculation" for g in goals)
+        )
+        if self.independent_results:
+            return "MH"
+        return super().execution_route(route, goals)
+
+    def run_initialized(self):
+        return self.run_graph(initialized=True)
+
+
+class ObservedOutputs(OutputExecutor):
+    notify = WebObservation.notify
+    acquire = observed("evidence")(OutputExecutor.acquire)
+    reason = observed("reasoning")(OutputExecutor.reason)
+    verify = observed("verifier")(OutputExecutor.verify)
+    recover = observed("recovery")(OutputExecutor.recover)
+
+    def bind_claim(self, claim):
+        item = super().bind_claim(claim)
+        if item.get("proof"):
+            self.notify("calculator", "end")
+        return item
+
+
+class ObservedHybrid(WebObservation, HybridAgent):
+    """Use Hybrid's routing before the legacy per-EO upload loop can split a DAG."""
+
+    def output_executor(self):
+        executor = ObservedOutputs(self)
+        executor.observer = self.observer
+        return executor
+
+    def run_initialized(self):
+        # Attached reports label mixed lookup/calculation requests MH.
+        goals = getattr(self, "original_goals", [])
+        if (self.obligations and self.route == "MH" and getattr(self, "output_routes", {})
+                and len(goals) > 1 and any(g.get("result") == "calculation" for g in goals)):
+            result = self.project_outputs(goals)
+            if result is not None:
+                return result
+        return super().run_initialized()
+
+
+WEB_RUNNERS = {"hybrid": ObservedHybrid, "langgraph": ObservedAgent}
 
 
 class Store:
@@ -639,6 +681,9 @@ class Demo:
             self.assets / "artifacts/evidence/VFB-IMPORT-03/full-final",
         )
         env = {**dotenv_values(root / ".env", interpolate=False), **os.environ}
+        self.runner = env.get("DACNTT_WEB_RUNNER", "hybrid").strip().lower()
+        if self.runner not in WEB_RUNNERS:
+            raise ValueError("DACNTT_WEB_RUNNER must be hybrid or langgraph")
         self.settings = (OpenAISettings.from_environment(env) if env.get("OPENAI_API_KEY", "").strip()
                          else OpenAISettings(self.cli.URL, "", "gpt-4o-mini"))
         rates = OPENAI_PRICING.get(self.settings.model)
@@ -769,7 +814,7 @@ class Demo:
             out.mkdir(parents=True, exist_ok=False)
 
             def factory(gateway, workspace, *args, **kwargs):
-                return ObservedAgent(
+                return WEB_RUNNERS[self.runner](
                     gateway,
                     workspace,
                     *args,
@@ -797,6 +842,7 @@ class Demo:
             self.budget.total += budget.total
             self.budget.unknown_usage_bound += budget.unknown_usage_bound
             result["requested_model"] = settings.model
+            result["runner"] = self.runner
             if budget.stop == "budget_limit":
                 result.update(
                     status="technical_failure",
@@ -1231,6 +1277,7 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
             status="ready",
             verification_mode=getattr(app.state, "verification_mode", "live"),
             model=d.settings.model,
+            runner=d.runner,
             runtime=str(Path(__file__)),
             budget_usd=str(d.budget.limit),
             spent_usd=str(d.budget.total),

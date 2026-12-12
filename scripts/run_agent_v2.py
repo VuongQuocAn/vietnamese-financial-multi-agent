@@ -326,15 +326,15 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--budget", type=parse_budget, default=LIMIT)
     parser.add_argument("--workers", type=int, default=1, choices=(1, 2, 3, 4))
-    parser.add_argument("--runner", "--nr-runner", choices=("classic", "langgraph"))
+    parser.add_argument("--runner", "--nr-runner", choices=("classic", "langgraph", "hybrid"))
     args = parser.parse_args()
     args.runner = args.runner or ("classic" if args.paired_guide else "langgraph")
     agent_factory = EvidenceObligationAgent
-    if args.runner == "langgraph":
+    if args.runner in {"langgraph", "hybrid"}:
         if args.paired_guide:
             parser.error("--paired-guide requires the classic runner; omit --runner or use --runner classic")
-        from vietnamese_financial_multi_agent.agents.eo_graph import EOGraphAgent
-        agent_factory = EOGraphAgent
+        from vietnamese_financial_multi_agent.agents.eo_graph import EOGraphAgent, HybridAgent
+        agent_factory = HybridAgent if args.runner == "hybrid" else EOGraphAgent
     if not Decimal("0") < args.budget <= Decimal("0.60"):
         parser.error("Budget must be positive and at most 0.60 USD.")
     if (args.pilot or args.manifest) and args.filing:
@@ -398,7 +398,11 @@ def main():
         },
         implementation={
             name: sha(ROOT / name) for name in
-            (CODE + ["src/agents/eo_graph.py"] if args.runner == "langgraph" else CODE)
+            (CODE
+             + (["src/agents/eo_graph.py"] if args.runner != "classic" else [])
+             + (["src/agents/qa_v2.py", "src/agents/qa_v2_contracts.py",
+                 "src/agents/qa_v2_proof.py", "src/evidence/paths.py"]
+                if args.runner == "hybrid" else []))
         },
         v1=runtime(),
     )

@@ -9,7 +9,7 @@ export type Citation = {
   snapshot_id: string;
 };
 export type Obligation = {
-  id: number;
+  id: number | string;
   goal: string;
   needs?: string[];
   retrieved?: string[];
@@ -25,6 +25,7 @@ export type Proof = {
   unit: string;
 };
 export type Result = {
+  runner?: "hybrid" | "langgraph";
   replay_of?: string;
   detail?: string;
   requested_model?: string;
@@ -46,7 +47,7 @@ export type Presentation = {
   answer?: string;
 };
 export type TraceCard = {
-  id: number;
+  id: number | string;
   needs: string[];
   pending?: string;
   claims: { answer: string; citations: number[] }[];

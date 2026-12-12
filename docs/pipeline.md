@@ -22,6 +22,8 @@ Nhánh sửa chịu giới hạn hiện hành, không phải vòng lặp vô h�
 
 ## Các bước thực thi
 
+Web dùng `DACNTT_WEB_RUNNER=hybrid` theo mặc định. API tạo ObservedHybrid và gọi cùng execute_case với CLI. Hybrid giữ EO trước khi routing, kiểm tra nhiều đầu ra ở SH/NR, sau đó áp dụng OutputExecutor cho plan hợp lệ cùng filing. Executor dùng DAG, Decimal, Evidence Path và tối đa một lượt recovery. Chỉ kết quả đã duyệt có thể đi vào câu trả lời và citation. Không chạy lại A khi bị chặn. Cấu hình `langgraph` chọn ObservedAgent của A ngay từ đầu. CLI độc lập với biến này.
+
 1. **Launcher — chương trình.** `scripts/run_agent_v2.py::main` dùng cùng executor cho question/manifest. Không có `--assets` thì tải gói đã khóa và xác minh cache. `select_metadata` ưu tiên file `--metadata` tường minh; assets có metadata thì dùng nó, assets cũ thiếu metadata thì dùng file checkout; gói tự tải phải dùng metadata trong gói. `DocumentResolver.shortlist` xác định filing ứng viên từ metadata.
 2. **Coordinator — model và xử lý kế hoạch.** `EvidenceObligationAgent.initialize` gửi nguyên câu hỏi và filing ứng viên cho model chọn route SH/MH/NR và đề xuất nghĩa vụ bằng chứng (EO). Backend kiểm lựa chọn, chuẩn hóa/gộp EO, gán ID và giữ yêu cầu cần chứng minh. Một EO có thể bao gồm nhiều ý và quan hệ, không phải mỗi con số luôn là một EO.
 3. **Evidence — công cụ và model khi cần.** `prepare`/`acquire` tìm nguồn theo nhu cầu EO, mở bảng/văn bản và ghi nguồn thực sự đã hiển thị. `EvidenceWorkspace` kết hợp tra bảng, lexical, hybrid và khi thích hợp duyệt EF-EG. Model evidence có thể lập truy vấn tiếp; không nhất thiết mỗi QA có request evidence. MH có `mh_evidence_preflight` trước khi trả lời để kiểm việc nối dữ kiện.

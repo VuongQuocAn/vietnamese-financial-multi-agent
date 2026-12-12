@@ -29,6 +29,7 @@ export default function Attachment({ id, onRemove, removeDisabled }: {
   );
   const [info, setInfo] = useState<Info>({});
   const [error, setError] = useState("");
+  const [observedAt, setObservedAt] = useState(0);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
@@ -40,6 +41,7 @@ export default function Attachment({ id, onRemove, removeDisabled }: {
           api<Info>(`/attachments/${id}`),
         ]);
         if (!live) return;
+        setObservedAt(Date.now());
         setDoc(d);
         setInfo(a);
         setError("");
@@ -74,7 +76,7 @@ export default function Attachment({ id, onRemove, removeDisabled }: {
   const finish =
     done || doc?.state === "failed" || doc?.state === "interrupted";
   const now =
-    finish && job?.updated_at ? Date.parse(job.updated_at) : Date.now();
+    finish && job?.updated_at ? Date.parse(job.updated_at) : observedAt;
   const elapsed = doc
     ? Math.max(
         0,

@@ -103,7 +103,7 @@ export default function Flow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [cards, setCards] = useState<TraceCard[]>([]);
-  const [choice, setChoice] = useState<number>();
+  const [selected, setChoice] = useState<TraceCard["id"]>();
   const id = run?.id,
     ready = !!run?.result;
   useEffect(() => {
@@ -124,11 +124,9 @@ export default function Flow({
     ) : [],
     [cards, focus],
   );
-  useEffect(() => {
-    if (owners.length) {
-      setChoice(current => owners.some(card => card.id === current) ? current : owners[0].id);
-    }
-  }, [owners]);
+  const choice = owners.length && !owners.some(card => card.id === selected)
+    ? owners[0].id
+    : selected;
   const icons = [
     GitBranch,
     ClipboardList,

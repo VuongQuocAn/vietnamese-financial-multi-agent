@@ -8,6 +8,6 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 COPY schemas ./schemas
 COPY configs ./configs
-COPY scripts ./scripts
+COPY scripts/docker_demo.py scripts/run_web_demo.py scripts/run_agent_v2.py ./scripts/
 RUN pip install --no-cache-dir --no-deps -e .
 CMD ["python", "scripts/docker_demo.py"]

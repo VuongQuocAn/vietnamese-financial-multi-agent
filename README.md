@@ -22,7 +22,11 @@ Trên terminal, chạy `docker compose up -d --wait`, mở [web demo](http://127
 
 Pipeline từ bản benchmark `5e93724`: Coordinator → Evidence → Reasoning → Calculator khi cần → Verifier → Final có nguồn. Giữ prompt, guide MH/NR, routing, retrieval và tối đa một recovery. SH guide được lưu, chưa bật.
 
-CLI hỏi đáp thông thường và web/Docker dùng LangGraph để điều phối các bước EO. Dùng `--runner classic` trên CLI khi cần đối chứng. Thí nghiệm NR `--paired-guide` dùng classic và ghi runner vào `batch-lock.json`. Hai vế chia sẻ EO và bằng chứng ban đầu, sau đó chạy riêng với guide công thức tắt và bật.
+Web và Docker mặc định dùng **Hybrid H**. H giữ Coordinator của A và dùng bộ thực thi nhiều đầu ra khi kế hoạch xác nhận có nhiều kết quả. Mỗi kết quả giữ phép tính, bằng chứng và trạng thái kiểm chứng riêng. Khi H trả `blocked`, hệ thống giữ kết quả đó. H có thể gọi thêm model và tốn nhiều hơn A.
+
+Để dùng **Runner A** trên web, đặt `DACNTT_WEB_RUNNER=langgraph` trong `.env`, chạy `docker compose up -d --wait` rồi kiểm tra trường `runner` ở [API health](http://127.0.0.1:3080/api/health). Đổi lại thành `hybrid` để dùng H. Mỗi lượt mới ghi `result.runner`. Các hội thoại mẫu đã lưu không được chạy lại.
+
+CLI và benchmark thông thường vẫn mặc định dùng A (`--runner langgraph`), độc lập với cấu hình web. Thêm `--runner hybrid` để chạy H trên cùng dữ liệu. Dùng `--runner classic` trên CLI khi cần đối chứng. Thí nghiệm NR `--paired-guide` dùng classic và ghi runner vào `batch-lock.json`. Hai vế chia sẻ EO và bằng chứng ban đầu, sau đó chạy riêng với guide công thức tắt và bật.
 
 ## Cài và hỏi trên Windows PowerShell
 

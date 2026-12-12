@@ -176,3 +176,64 @@ class EOGraphAgent(EvidenceObligationAgent):
                 result = values["result"]
         result["graph_path"] = path
         return result
+
+
+class HybridAgent(EOGraphAgent):
+    """Keep the original coordinator and specialize only confirmed compound results."""
+
+    def execution_route(self, route, goals):
+        self.original_goals = goals
+        return super().execution_route(route, goals)
+
+    def run(self):
+        self.initialize()
+        return self.run_initialized()
+
+    def run_initialized(self):
+        goals = getattr(self, "original_goals", [])
+        if (
+            self.obligations
+            and self.route in {"NR", "SH"}
+            and (len(goals) > 1 or sum(len(g["requirements"]) for g in goals) > 1)
+        ):
+            result = self.project_outputs(goals)
+            if result is not None:
+                return result
+        return self.run_graph(initialized=True)
+
+    def output_executor(self):
+        from .qa_v2 import OutputExecutor
+
+        return OutputExecutor(self)
+
+    def project_outputs(self, goals):
+        from . import qa_v2_contracts as contracts
+
+        executor = self.output_executor()
+        executor.calls = self.calls
+        executor.events = self.events
+        selected = list(self.workspace.active)
+        plan = executor.call(
+            "coordinator",
+            contracts.COORDINATOR + "\nTriển khai original_obligations thành đầu ra của câu gốc. "
+            "Giữ filing đã chọn. Nếu chỉ hỏi một kết quả dù cần nhiều nguồn, trả obligations rỗng.",
+            dict(
+                question=self.question,
+                fixed=selected,
+                options=self.workspace.filings_context(),
+                original_obligations=goals,
+            ),
+            contracts.PLAN,
+        )
+        self.calls = executor.calls
+        self.events.append(dict(event="output_projection", original=goals, plan=plan))
+        if sum(len(e["outputs"]) for e in plan.get("obligations", [])) < 2:
+            return None
+        try:
+            if set(plan["filings"]) != set(selected):
+                raise ValueError("projection_changed_filing")
+            executor.load_plan(dict(plan, route=self.route))
+        except ValueError as error:
+            self.events.append(dict(event="projection_rejected", issue=str(error)))
+            return None
+        return executor.run()
