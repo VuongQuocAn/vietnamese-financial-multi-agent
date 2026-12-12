@@ -3,8 +3,8 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import {
   PanelLeftOpen,
   Menu,
-  PanelRight,
-  Activity,
+  ChevronRight,
+  Network,
   SquarePen,
   ArrowUpRight,
   Search,
@@ -16,11 +16,21 @@ import { History } from "./history";
 import { Composer } from "./composer";
 import { Conversation } from "./conversation";
 import { Mark, ThemeButton } from "@/components/navigation";
-import Flow from "@/components/flow";
+import dynamic from "next/dynamic";
+import type { Explore } from "@/components/answer";
+import type { Run } from "@/lib/api";
+import { publicText } from "@/lib/reading";
+import "./reading.css";
+import "./evidence.css";
 import { brand, prompts } from "@/lib/brand";
 import "./chat.css";
 import "./activity.css";
 
+const Flow = dynamic(() => import("@/components/flow"), { ssr: false });
+const Viewer = dynamic(
+  () => import("@/components/evidence-viewer").then((m) => m.EvidenceViewer),
+  { ssr: false },
+);
 const compact = "(max-width: 1000px)";
 function subscribe(cb: () => void) {
   const query = matchMedia(compact);
@@ -34,40 +44,40 @@ const examples = [Search, ChartNoAxesColumn, Calculator];
 
 export default function Chat() {
   const chat = useChat();
-  const {
-    selected,
-    current,
-    scope,
-    runs,
-    loading,
-    events,
-    sourceFocus,
-    sending,
-    busy,
-  } = chat;
+  const { selected, current, scope, runs, loading, events, sending } = chat;
   const mobile = useSyncExternalStore(subscribe, isCompact, () => false);
   const [collapsed, collapse] = useState(false);
-  const [inspect, toggle] = useState<boolean | null>(null);
-  const nav = useRef<HTMLDialogElement>(null),
-    panel = useRef<HTMLDialogElement>(null);
-  const side = !mobile && !collapsed;
-  const showPanel = !mobile && (inspect ?? (!!selected && busy));
-  const [proof, setProof] = useState<{ id: string; seq: number }>();
-  function showDetails(id?: string) {
-    setProof(id ? { id, seq: Date.now() } : undefined);
-    if (mobile) panel.current?.showModal();
-    else toggle(true);
+  const nav = useRef<HTMLDialogElement>(null);
+  const [view, setView] = useState<{
+    id: string;
+    flow?: Explore;
+    source?: number;
+    request?: number;
+  }>();
+  if (view && view.id !== selected) setView(undefined);
+  const visible = view?.id === selected ? view : undefined;
+  const side = !mobile && !collapsed && !visible?.source;
+  const scroll = useRef(0);
+  function explore(run: Run, flow: Explore) {
+    chat.selectRun(run);
+    setView({ id: run.id, flow });
   }
-  const activity = (
-    <Flow
-      key={selected}
-      proofRequest={proof?.id === selected ? proof.seq : undefined}
-      run={current}
-      events={events}
-      focus={sourceFocus?.run === selected ? sourceFocus : null}
-      close={() => (mobile ? panel.current?.close() : toggle(false))}
-    />
-  );
+  function open(run: Run, n: number) {
+    if (!visible?.source) scroll.current = chat.pane.current?.scrollTop || 0;
+    chat.selectRun(run);
+    setView({
+      id: run.id,
+      flow: visible?.id === run.id ? visible.flow : undefined,
+      source: n,
+      request: performance.now(),
+    });
+  }
+  function closeViewer() {
+    setView(visible?.flow ? { id: selected, flow: visible.flow } : undefined);
+    requestAnimationFrame(() => {
+      if (chat.pane.current) chat.pane.current.scrollTop = scroll.current;
+    });
+  }
   const empty = !loading && !runs.length;
   return (
     <div className="workspace">
@@ -99,8 +109,10 @@ export default function Chat() {
               {mobile ? <Menu size={21} /> : <PanelLeftOpen size={19} />}
             </button>
           )}
-          <h1 title={scope?.title}>
-            {scope?.title || (mobile ? brand : "Hội thoại mới")}
+          <h1>
+            {(scope?.title &&
+              publicText(scope.title, "Hội thoại về báo cáo")) ||
+              (mobile ? brand : "Hội thoại mới")}
           </h1>
           {!side && (
             <>
@@ -116,15 +128,15 @@ export default function Chat() {
               <ThemeButton />
             </>
           )}
-          {!showPanel && (
+          {current && (
             <button
               className="open-activity"
               aria-label="Mở luồng xử lý"
-              onClick={() => showDetails()}
+              onClick={() => explore(current, {})}
             >
-              <Activity size={17} />
-              <span>Hoạt động AI</span>
-              <PanelRight size={15} />
+              <Network size={17} />
+              <span>Sơ đồ tác nhân</span>
+              <ChevronRight size={15} />
             </button>
           )}
         </header>
@@ -150,7 +162,7 @@ export default function Chat() {
             </p>
           </div>
         ) : !loading ? (
-          <Conversation chat={chat} showDetails={showDetails} />
+          <Conversation chat={chat} explore={explore} open={open} />
         ) : null}
         <Composer chat={chat} />
         {empty && !scope?.reports?.length && (
@@ -180,20 +192,27 @@ export default function Chat() {
           Hãy đối chiếu số liệu với báo cáo gốc trước khi sử dụng.
         </p>
       </main>
-      {mobile ? (
-        <dialog
-          className="drawer inspector"
-          aria-label="Hoạt động AI"
-          ref={panel}
-          onClick={(e) => {
-            if (e.currentTarget === e.target) panel.current?.close();
-          }}
-        >
-          {activity}
-        </dialog>
-      ) : showPanel ? (
-        activity
-      ) : null}
+      {current && visible?.flow && (
+        <Flow
+          key={current.id}
+          run={current}
+          events={events}
+          initial={visible.flow}
+          hidden={!!visible.source}
+          onOpen={(n) => open(current, n)}
+          close={() => setView(undefined)}
+        />
+      )}
+      {current && visible?.source && (
+        <Viewer
+          key={"viewer-" + current.id}
+          run={current}
+          number={visible.source}
+          request={visible.request}
+          onOpen={(n) => open(current, n)}
+          onClose={closeViewer}
+        />
+      )}
     </div>
   );
 }

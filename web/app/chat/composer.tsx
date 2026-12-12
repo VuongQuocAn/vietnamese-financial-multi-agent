@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { ChatModelPicker } from "@/components/chat-model-picker";
-import Attachment from "@/components/chat-attachment";
+import Attachment, { attachmentName } from "@/components/chat-attachment";
 import type { ChatState } from "./use-chat";
 
 export function Composer({ chat }: { chat: ChatState }) {
@@ -96,10 +96,11 @@ export function Composer({ chat }: { chat: ChatState }) {
               {scope.reports.length} báo cáo đính kèm<span>Xem trạng thái</span>
             </summary>
             <div>
-              {scope.reports.map((r) => (
+              {scope.reports.map((r, i) => (
                 <Attachment
                   key={r.document}
                   id={r.document}
+                  number={i + 1}
                   removeDisabled={disabled}
                   onRemove={() => removeReport(r.document)}
                 />
@@ -140,21 +141,27 @@ export function Composer({ chat }: { chat: ChatState }) {
         />
         {!!files.length && (
           <div className="file-queue">
-            {files.map((f, i) => (
-              <div key={i} className="pending-file">
-                <FileText size={17} />
-                <span title={f.name}>{f.name}</span>
-                {uploading ? "Đang tải…" : null}
-                <button
-                  type="button"
-                  disabled={sending}
-                  aria-label={"Bỏ tệp " + f.name}
-                  onClick={() => setFiles(files.filter((_, n) => n !== i))}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            ))}
+            {files.map((f, i) => {
+              const label = attachmentName(
+                f.name,
+                (scope?.reports?.length ?? 0) + i + 1,
+              );
+              return (
+                <div key={i} className="pending-file">
+                  <FileText size={17} />
+                  <span>{label}</span>
+                  {uploading ? "Đang tải…" : null}
+                  <button
+                    type="button"
+                    disabled={sending}
+                    aria-label={"Bỏ " + label}
+                    onClick={() => setFiles(files.filter((_, n) => n !== i))}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
         <textarea

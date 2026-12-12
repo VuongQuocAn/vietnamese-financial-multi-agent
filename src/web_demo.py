@@ -22,7 +22,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from dotenv import dotenv_values
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -30,6 +30,7 @@ from .agents.eo_graph import EOGraphAgent, HybridAgent
 from .agents.eo_v2 import EvidenceObligationAgent
 from .agents.qa_v2 import OutputExecutor
 from .api.answer_explanation import compose, trace_cards
+from .api.answer_reading import answer_reading
 from .core.llm_contracts import GenerationParameters, LLMRequest, Message, OutputSpec
 from .core.openai_adapter import OPENAI_PRICING, OpenAISettings, token_cost
 from .core.runtime_assets import ensure_assets
@@ -61,15 +62,21 @@ def observed(stage, *, start=True, end=True):
     def decorate(method):
         @wraps(method)
         def call(self, *args, **kwargs):
+            # Method arguments identify scheduled outputs, not parallel execution.
+            active = kwargs.get("active")
+            if active is None and stage in ("reasoning", "verifier"):
+                index = 1 if method.__name__ in ("bind_proposal", "verify_bound") else 0
+                if len(args) > index:
+                    active = args[index]
             if start:
-                self.notify(stage, "start")
+                self.notify(stage, "start", active)
             try:
                 value = method(self, *args, **kwargs)
             except Exception:
-                self.notify(stage, "error")
+                self.notify(stage, "error", active)
                 raise
             if end:
-                self.notify(stage, "end")
+                self.notify(stage, "end", active)
             return value
 
         return call
@@ -115,10 +122,25 @@ class WebObservation:
             )
         return message
 
-    def notify(self, stage, phase):
+    def notify(self, stage, phase, active=None):
         try:
+            context = {}
+            if isinstance(self, OutputExecutor):
+                context["outputs"] = [
+                    dict(
+                        id=key,
+                        eo=output["eo"],
+                        status=output["status"],
+                        depends_on=list(output.get("depends_on", [])),
+                    )
+                    for key, output in self.outputs.items()
+                ]
+                context["active_outputs"] = [k for k in active or () if k in self.outputs]
+            elif active:
+                context["active_obligations"] = [k for k in active if k in self.obligations]
             self.observer(
                 dict(
+                    **context,
                     stage=stage,
                     phase=phase,
                     route=self.route,
@@ -393,7 +415,7 @@ class ObservedOutputs(OutputExecutor):
     def bind_claim(self, claim):
         item = super().bind_claim(claim)
         if item.get("proof"):
-            self.notify("calculator", "end")
+            self.notify("calculator", "end", [claim.get("output")])
         return item
 
 
@@ -873,11 +895,9 @@ class Demo:
                 result["report"] = report
                 result["report_filename"] = self.report_filename(report)
             state = "technical_failure" if result["status"] == "technical_failure" else "done"
-            prepare = state == "done" and bool(result.get("answer") and result.get("citations"))
-            fields = (
-                {"presentation": {"state": "pending", "started": time.time()}} if prepare else {}
-            )
-            self.store.update(run_id, state=state, result=result, **fields)
+            # Structured presentation is available on GET. Legacy model prose is
+            # opt-in via POST /presentation, never on a read or replay.
+            self.store.update(run_id, state=state, result=result)
             self.store.event(
                 run_id,
                 dict(
@@ -891,9 +911,6 @@ class Demo:
             result = dict(status="technical_failure", answer="", error=type(error).__name__)
             self.store.update(run_id, state="technical_failure", result=result)
             self.store.event(run_id, dict(stage="final", phase="error", status="technical_failure"))
-        else:
-            if prepare:
-                self.write_explanation(self.store.run(run_id))
         finally:
             if report_hybrid:
                 report_hybrid.close()
@@ -1485,7 +1502,8 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
 
     @app.get("/api/sessions/{session}/runs")
     def runs(session: UUID):
-        return app.state.demo.store.runs(str(session))
+        rows = app.state.demo.store.runs(str(session))
+        return [dict(row, reading=answer_reading(row)) for row in rows]
 
     @app.post("/api/sessions/{session}/runs")
     def send(session: UUID, request: TurnRequest):
@@ -1509,7 +1527,8 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
 
     @app.get("/api/runs/{run}")
     def run(run: UUID):
-        return app.state.demo.store.run(str(run))
+        row = app.state.demo.store.run(str(run))
+        return dict(row, reading=answer_reading(row))
 
     @app.post("/api/runs/{run}/presentation")
     def start_explanation(run: UUID):
@@ -1526,8 +1545,10 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         return trace_cards(row) if (row.get("result") or {}).get("obligations") else []
 
     @app.get("/api/runs/{run}/events")
-    async def events(run: UUID, after: int = 0):
+    async def events(run: UUID, after: int = 0, last_event_id: str = Header("")):
         d, run_id = app.state.demo, str(run)
+        if last_event_id.isascii() and last_event_id.isdecimal() and len(last_event_id) <= 18:
+            after = max(after, int(last_event_id))
         d.store.run(run_id)
 
         async def stream():
@@ -1540,6 +1561,7 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
                 }
                 for event in d.store.events(run_id, after):
                     after = event["seq"]
+                    event["run_id"] = run_id
                     yield f"id: {after}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
                 if terminal:
                     yield "event: finished\ndata: {}\n\n"

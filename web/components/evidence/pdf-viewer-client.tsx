@@ -1,6 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Maximize,
+} from "lucide-react";
 import { Document, Page, pdfjs } from "react-pdf";
 import type { PdfViewerProps } from "./pdf-viewer";
 
@@ -12,6 +18,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 
 export default function PdfViewerClient({
   documentId,
+  embedded = false,
   page,
   onPageChange,
 }: PdfViewerProps) {
@@ -29,15 +36,17 @@ export default function PdfViewerClient({
     const element = viewport.current;
     if (!element) return;
     const observer = new ResizeObserver(([entry]) =>
-      setWidth(Math.max(1, entry.contentRect.width - 32)),
+      setWidth(
+        Math.max(1, Math.floor(entry.contentRect.width) - (embedded ? 0 : 32)),
+      ),
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
-    if (total && page !== current) onPageChange(current);
-  }, [page, current, total, onPageChange]);
+    if (!embedded && total && page !== current) onPageChange(current);
+  }, [embedded, page, current, total, onPageChange]);
 
   useEffect(() => {
     viewport.current?.scrollTo(0, 0);
@@ -82,10 +91,12 @@ export default function PdfViewerClient({
       <div className="pdf-toolbar">
         <button
           className="button"
+          aria-label="Trang trước"
+          title="Trang trước"
           disabled={!total || current === 1}
           onClick={() => change(current - 1)}
         >
-          Trang trước
+          {embedded ? <ChevronLeft size={17} /> : "Trang trước"}
         </button>
         <form
           onSubmit={(event) => {
@@ -100,14 +111,14 @@ export default function PdfViewerClient({
           }}
         >
           <label>
-            Trang{" "}
+            <span>Trang </span>
             <input
-              key={current}
+              key={embedded ? page : current}
               name="page"
               aria-label="Số trang PDF"
               type="number"
               step="1"
-              defaultValue={current}
+              defaultValue={embedded ? page : current}
               disabled={!total}
             />
           </label>
@@ -115,10 +126,12 @@ export default function PdfViewerClient({
         </form>
         <button
           className="button"
+          aria-label="Trang sau"
+          title="Trang sau"
           disabled={!total || current === total}
           onClick={() => change(current + 1)}
         >
-          Trang sau
+          {embedded ? <ChevronRight size={17} /> : "Trang sau"}
         </button>
         <button
           className="button"
@@ -137,32 +150,43 @@ export default function PdfViewerClient({
         >
           +
         </button>
-        <button className="button" onClick={() => setZoom(1)}>
-          Vừa chiều rộng
-        </button>
         <button
           className="button"
-          aria-pressed={expanded}
-          onClick={() => {
-            setExpanded(!expanded);
-            container.current?.focus();
-          }}
+          aria-label="Vừa chiều rộng"
+          title="Vừa chiều rộng"
+          onClick={() => setZoom(1)}
         >
-          {expanded ? "Thu gọn" : "Mở rộng"}
+          {embedded ? <Maximize size={16} /> : "Vừa chiều rộng"}
         </button>
+        {!embedded && (
+          <button
+            className="button"
+            aria-pressed={expanded}
+            onClick={() => {
+              setExpanded(!expanded);
+              container.current?.focus();
+            }}
+          >
+            {expanded ? "Thu gọn" : "Mở rộng"}
+          </button>
+        )}
         <a
           className="text-link"
-          href={`${file}#page=${current}`}
+          aria-label="Mở PDF gốc"
+          title="Mở PDF gốc"
+          href={`${file}#page=${embedded ? page : current}`}
           target="_blank"
           rel="noreferrer"
         >
-          Mở PDF gốc
+          {embedded ? <ExternalLink size={16} /> : "Mở PDF gốc"}
         </a>
       </div>
-      <p className="pdf-hint">
-        Số trang PDF gốc (bắt đầu từ 1), có thể khác số trang in. Focus khung
-        xem để dùng ← / →, Home / End; Esc thu gọn.
-      </p>
+      {!embedded && (
+        <p className="pdf-hint">
+          Số trang PDF gốc (bắt đầu từ 1), có thể khác số trang in. Focus khung
+          xem để dùng ← / →, Home / End; Esc thu gọn.
+        </p>
+      )}
       <div ref={viewport} className="pdf-viewport">
         <Document
           key={loadAttempt}
@@ -196,21 +220,28 @@ export default function PdfViewerClient({
             </div>
           }
         >
-          {width > 0 && total > 0 && (
-            <Page
-              key={current}
-              suspense={false}
-              pageNumber={current}
-              width={width * zoom}
-              renderTextLayer={false}
-              renderAnnotationLayer={false}
-              loading={<p role="status">Đang dựng trang {current}…</p>}
-              error={
-                <p role="alert">
-                  Không dựng được trang PDF. Hãy dùng liên kết “Mở PDF gốc”.
-                </p>
-              }
-            />
+          {embedded && total > 0 && current !== page ? (
+            <p role="alert">
+              Trang trích dẫn {page} nằm ngoài phạm vi PDF gốc ({total} trang).
+            </p>
+          ) : (
+            width > 0 &&
+            total > 0 && (
+              <Page
+                key={current}
+                suspense={false}
+                pageNumber={current}
+                width={width * zoom}
+                renderTextLayer={false}
+                renderAnnotationLayer={false}
+                loading={<p role="status">Đang dựng trang {current}…</p>}
+                error={
+                  <p role="alert">
+                    Không dựng được trang PDF. Hãy dùng liên kết “Mở PDF gốc”.
+                  </p>
+                }
+              />
+            )
           )}
         </Document>
       </div>

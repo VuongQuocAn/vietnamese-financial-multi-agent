@@ -1,11 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react";
-import {
-  api,
-  type Run,
-  type Presentation,
-  type Session,
-  type FlowEvent,
-} from "@/lib/api";
+import { api, type Run, type Session, type FlowEvent } from "@/lib/api";
+import { appendEvent } from "@/lib/agent-state";
 import { prompts, demoQuestion } from "@/lib/brand";
 
 async function finishedRun(id: string) {
@@ -22,11 +17,6 @@ export function useChat() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [session, setSession] = useState("");
   const [runs, setRuns] = useState<Run[]>([]);
-  const [sourceFocus, setSourceFocus] = useState<{
-    run: string;
-    number: number;
-    seq: number;
-  } | null>(null);
   const [selected, setSelected] = useState("");
   const [events, setEvents] = useState<FlowEvent[]>([]);
   const [question, setQuestion] = useState("");
@@ -41,6 +31,7 @@ export function useChat() {
   const pane = useRef<HTMLDivElement>(null);
   const initialRun = useRef("");
   const follow = useRef(true);
+  const requested = useRef(0);
   const activeSession = useRef("");
   const selectedId = useRef("");
   const mounted = useRef(false);
@@ -63,13 +54,18 @@ export function useChat() {
   const pickSession = useCallback(
     async (id: string, target?: string, keepDraft = false) => {
       if (!mounted.current) return;
+      const order = ++requested.current;
       const rows = await api<Run[]>(`/sessions/${id}/runs`);
-      if (!mounted.current || location.pathname !== "/chat") return;
+      if (
+        order !== requested.current ||
+        !mounted.current ||
+        location.pathname !== "/chat"
+      )
+        return;
       const chosen =
         target && rows.some((r) => r.id === target)
           ? target
           : rows.at(-1)?.id || "";
-      setSourceFocus(null);
       setConnected(true);
       if (id !== activeSession.current) {
         follow.current = true;
@@ -140,8 +136,19 @@ export function useChat() {
       if (live) setConnected(true);
     };
     source.onmessage = (e) => {
-      if (source.readyState === EventSource.CLOSED) return;
-      const event = JSON.parse(e.data) as FlowEvent;
+      if (
+        !live ||
+        selectedId.current !== selected ||
+        source.readyState === EventSource.CLOSED
+      )
+        return;
+      let event: FlowEvent;
+      try {
+        event = JSON.parse(e.data);
+      } catch {
+        return;
+      }
+      if (!event || (event.run_id && event.run_id !== selected)) return;
       if (event.phase === "start")
         setRuns((old) =>
           old.some(
@@ -154,9 +161,7 @@ export function useChat() {
               )
             : old,
         );
-      setEvents((old) =>
-        old.some((x) => x.seq === event.seq) ? old : [...old, event],
-      );
+      setEvents((old) => appendEvent(old, event, selected));
     };
     source.addEventListener("finished", () => {
       source.close();
@@ -221,8 +226,13 @@ export function useChat() {
         return;
       }
     }
-    if (follow.current && pane.current)
-      pane.current.scrollTop = pane.current.scrollHeight;
+    if (follow.current && pane.current) {
+      const latest =
+        pane.current.querySelector<HTMLElement>(".turn:last-of-type");
+      if (latest && latest.offsetHeight > pane.current.clientHeight)
+        latest.scrollIntoView({ block: "start" });
+      else pane.current.scrollTop = pane.current.scrollHeight;
+    }
   }, [runs, sending, loading]);
   async function removeReport(id: string) {
     try {
@@ -328,7 +338,7 @@ export function useChat() {
           if (!uploaded.id) throw Error("Chưa nhận được mã báo cáo");
         } catch (e) {
           failedFiles.push(file);
-          failures.push(file.name + " · " + (e as Error).message);
+          failures.push("Tệp " + (idx + 1) + " · " + (e as Error).message);
         }
       }
       if (files.length) {
@@ -364,48 +374,8 @@ export function useChat() {
       setUploading(false);
     }
   }
-  const pendingPresentations = runs
-    .filter((r) => r.presentation?.state === "pending")
-    .map((r) => r.id)
-    .join(",");
-  useEffect(() => {
-    if (!pendingPresentations) return;
-    let alive = true;
-    async function refresh() {
-      for (const id of pendingPresentations.split(",")) {
-        try {
-          const data = await api<Presentation>("/runs/" + id + "/presentation");
-          if (alive && data && data.state !== "pending")
-            setRuns((rows) =>
-              rows.map((r) => (r.id === id ? { ...r, presentation: data } : r)),
-            );
-        } catch {
-          /* Continue polling the saved result after a transient error. */
-        }
-      }
-    }
-    const timer = setInterval(refresh, 650);
-    void refresh();
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [pendingPresentations]);
-  async function explain(id: string) {
-    try {
-      const data = await api<Presentation>("/runs/" + id + "/presentation", {
-        method: "POST",
-      });
-      setRuns((rows) =>
-        rows.map((r) => (r.id === id ? { ...r, presentation: data } : r)),
-      );
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
   function selectRun(run: Run) {
     if (selected === run.id) return;
-    setSourceFocus(null);
     selectedId.current = run.id;
     setSelected(run.id);
     setEvents([]);
@@ -446,15 +416,12 @@ export function useChat() {
     },
     selectRun,
     removeReport,
-    sourceFocus,
-    setSourceFocus,
     pane,
     trackScroll,
     away,
     jump,
     error,
     setError,
-    explain,
   };
 }
 export type ChatState = ReturnType<typeof useChat>;

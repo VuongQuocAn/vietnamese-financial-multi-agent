@@ -19,12 +19,54 @@ const duration = (seconds: number) =>
   seconds < 60
     ? `${Math.round(seconds)} giây`
     : `${Math.round(seconds / 60)} phút`;
+// The ordinal distinguishes identically named files. Only accepted metadata
+// identifies an issuer or period. Filenames are never parsed for either.
+export function attachmentName(
+  filename: string,
+  number: number,
+  doc?: Document,
+) {
+  const values = doc?.metadata?.accepted ? doc.metadata.values : undefined;
+  const ticker = values?.stock_ticker;
+  const scope = values?.reporting_scope;
+  const prefix = "Tệp " + number;
+  if (
+    ticker &&
+    /^[A-Z0-9]{1,8}$/i.test(ticker) &&
+    !/^DOC[0-9A-F]+$/i.test(ticker)
+  ) {
+    const label = [
+      ticker,
+      values.reporting_year,
+      scope === "separate"
+        ? "Riêng lẻ"
+        : scope === "consolidated"
+          ? "Hợp nhất"
+          : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return prefix + " · " + label;
+  }
+  const stem = filename.replace(/\.pdf$/i, "").trim();
+  if (
+    stem.length > 0 &&
+    stem.length <= 22 &&
+    /^[\p{L}\p{M}\d _()-]+$/u.test(stem) &&
+    !/(?:DOC[0-9A-F]{4,}|[0-9A-F]{12,}|T\d+R\d+(?:C\d+)?)/i.test(stem)
+  )
+    return prefix + " · " + stem.replaceAll("_", " ");
+  return prefix + " · PDF";
+}
+
 export default function Attachment({
   id,
+  number,
   onRemove,
   removeDisabled,
 }: {
   id: string;
+  number: number;
   onRemove: () => void;
   removeDisabled: boolean;
 }) {
@@ -119,17 +161,19 @@ export default function Attachment({
       setError((e as Error).message);
     }
   }
+  const label = doc
+    ? attachmentName(doc.filename, number, doc)
+    : "Đang mở tệp " + number + "…";
   return (
     <section className="chat-file" aria-label="Báo cáo cho lượt tiếp theo">
       <div className="chat-file-title">
         <FileText size={19} />
-        <strong title={doc?.filename}>
-          {doc?.filename || "Đang mở báo cáo…"}
-        </strong>
+        <strong>{label}</strong>
         {doc && <span>{doc.page_count} trang PDF</span>}
         <button
           type="button"
           className="chat-secondary remove-report"
+          aria-label={"Gỡ báo cáo " + label}
           disabled={removeDisabled}
           onClick={onRemove}
         >

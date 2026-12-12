@@ -5,6 +5,7 @@ import { Component, Suspense, type ReactNode } from "react";
 
 export type PdfViewerProps = {
   documentId: string;
+  embedded?: boolean;
   page: number;
   onPageChange: (page: number) => void;
 };

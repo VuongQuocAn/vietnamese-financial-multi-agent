@@ -1,0 +1,479 @@
+.citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 14px 0;
+}
+
+.inline-cite,
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 6px;
+  padding: 2px 5px;
+  min-width: 24px;
+  min-height: 24px;
+  vertical-align: 1px;
+  background: var(--tint);
+  color: var(--accent);
+  font:
+    600 12px/1.5 "Be Vietnam Pro",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.source-chip {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.source-chip span:last-child {
+  color: var(--ink);
+}
+
+.inline-cite {
+  margin-inline: 2px;
+}
+
+.inline-cite.operand-cite {
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  vertical-align: baseline;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+}
+
+.operand-cite > span:last-child {
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: var(--tint);
+  color: var(--accent);
+  font:
+    600 12px/1.5 "Be Vietnam Pro",
+    sans-serif;
+}
+
+.source-chip:hover,
+.source-chip[aria-describedby],
+.operand-cite:hover {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+
+.inline-cite:not(.operand-cite):is(:hover, [aria-describedby]),
+.operand-cite:is(:hover, [aria-describedby]) > span:last-child {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.citation-pop,
+.reader-panel {
+  font:
+    400 13px/1.55 "Be Vietnam Pro",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.citation-pop {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow:
+    var(--shadow),
+    0 8px 30px #0b193621;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.citation-pop > strong {
+  font-size: 14px;
+}
+
+.reader-preview {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding-top: 10px;
+}
+
+.reader-preview img {
+  width: 22%;
+  height: auto;
+  max-height: 178px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+
+.reader-preview .reader-excerpt {
+  flex: 1;
+  min-width: 0;
+}
+
+.reader-details {
+  color: var(--muted);
+  margin: 2px 0 6px;
+}
+
+.reader-excerpt {
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.reader-excerpt > strong {
+  display: block;
+  margin-bottom: 5px;
+}
+
+.reader-excerpt > p {
+  white-space: pre-wrap;
+}
+
+.reader-level {
+  color: var(--accent);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.reader-row {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.reader-row .reader-highlight {
+  order: -1;
+}
+
+.reader-row > div {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(0, 1.5fr);
+  gap: 8px;
+  border-block-start: 1px solid var(--line);
+  padding: 4px 8px;
+}
+
+.reader-row dt {
+  color: var(--muted);
+}
+
+.reader-row dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 500;
+}
+
+.reader-highlight,
+.reader-row[data-level="row"],
+.reader-table {
+  background: var(--tint);
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.reader-highlight dd {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+p.reader-highlight {
+  padding: 5px 9px;
+}
+
+.reader-table {
+  overflow: auto;
+  padding-inline-start: 3px;
+}
+
+.reader-table table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.reader-table :is(th, td) {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.reader-table :is(th, td):first-child {
+  min-width: 130px;
+  white-space: normal;
+}
+
+.evidence-viewer {
+  flex: 0 0 46vw;
+  min-width: 0;
+  height: 100%;
+}
+
+.reader-panel {
+  position: static;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+  overflow: auto;
+}
+
+.reader-panel[open],
+.reader-panel .pdf-viewer {
+  display: flex;
+  flex-direction: column;
+}
+
+.reader-panel:modal {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  border: 0;
+}
+
+.reader-header,
+.reader-note,
+.reader-panel .pdf-toolbar,
+.reader-panel .pdf-toolbar form {
+  display: flex;
+  align-items: center;
+}
+
+.reader-header,
+.reader-note,
+.reader-reference,
+.reader-panel .pdf-toolbar,
+.reader-return {
+  flex: none;
+  padding-inline: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.reader-header {
+  gap: 4px;
+  height: var(--nav-height);
+}
+
+.reader-header > svg {
+  color: var(--accent);
+  margin-right: 6px;
+}
+
+.reader-source {
+  min-width: 0;
+  margin-right: auto;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+select.reader-source {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 7px 9px;
+}
+
+.reader-note {
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.reader-note a,
+.reader-panel .text-link,
+.reader-return {
+  color: var(--accent);
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.reader-note a:hover,
+.reader-panel .text-link:hover {
+  text-decoration: underline;
+}
+
+.reader-reference {
+  padding-block: 12px;
+  overflow: auto;
+  max-height: 29dvh;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.reader-reference:last-child {
+  max-height: none;
+  flex: 1;
+}
+
+.reader-return {
+  padding-block: 7px;
+  background: var(--tint);
+}
+
+.reader-panel .pdf-viewer {
+  flex: 1;
+  min-height: 220px;
+  min-width: 0;
+}
+
+.reader-panel :is(.reader-reference, .pdf-viewer):focus-visible {
+  outline-offset: -3px;
+}
+
+.reader-panel .pdf-toolbar {
+  padding-block: 8px;
+  gap: 6px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+
+.reader-panel .pdf-toolbar form {
+  gap: 5px;
+}
+
+.reader-panel .pdf-toolbar input {
+  width: 46px;
+  height: 34px;
+  padding-inline: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  appearance: textfield;
+  text-align: center;
+}
+
+.reader-panel input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.reader-panel .button {
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 5px;
+  min-width: 34px;
+  height: 34px;
+  font-weight: 600;
+}
+
+.reader-panel .button:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--tint);
+}
+
+.reader-panel .pdf-toolbar > span {
+  width: 38px;
+  text-align: center;
+}
+
+.reader-panel .pdf-toolbar .text-link {
+  margin-left: auto;
+  display: grid;
+  place-content: center;
+  width: 34px;
+  height: 34px;
+}
+
+.reader-panel .pdf-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  background: color-mix(in srgb, var(--ink) 9%, var(--bg));
+}
+
+.reader-panel .react-pdf__Page {
+  width: max-content;
+  margin: auto;
+  box-shadow: var(--shadow);
+}
+
+.reader-panel :is([role="status"], [role="alert"]) {
+  padding: 14px;
+}
+
+@media (min-width: 1001px) {
+  .reader-panel:modal:has(.pdf-viewer) {
+    display: grid;
+    grid-template-columns: minmax(340px, 30%) minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+  }
+  .reader-panel:modal .reader-header {
+    grid-column: 1 / -1;
+  }
+  .reader-panel:modal .reader-reference {
+    max-height: none;
+    grid-row: 4;
+    grid-column: 1;
+    border: 0;
+  }
+  .reader-panel:modal .pdf-viewer {
+    grid-column: 2;
+    grid-row: 2 / -1;
+    border-left: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 1000px) {
+  .evidence-viewer {
+    flex-basis: 0;
+  }
+  .reader-expand {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .reader-header,
+  .reader-note,
+  .reader-reference,
+  .reader-panel .pdf-toolbar,
+  .citation-pop {
+    padding-inline: 10px;
+  }
+  .reader-header > svg {
+    display: none;
+  }
+  .reader-panel .pdf-toolbar label > span {
+    display: none;
+  }
+  .reader-panel .pdf-toolbar input {
+    font-size: 16px;
+  }
+  .reader-panel .pdf-toolbar {
+    gap: 3px;
+    justify-content: center;
+  }
+  .reader-panel .pdf-toolbar .text-link {
+    margin: 0;
+  }
+  .reader-preview {
+    gap: 6px;
+  }
+  .reader-preview img {
+    width: 17%;
+  }
+}

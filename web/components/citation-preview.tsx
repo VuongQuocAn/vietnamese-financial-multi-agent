@@ -1,313 +1,343 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { BookOpen, X } from "lucide-react";
-import { graphLink, type Run } from "@/lib/api";
 
-function SourceExcerpt({
-  value,
-  answer,
-  level,
-}: {
-  value: unknown;
-  answer: string;
-  level?: string;
-}) {
-  if (typeof value === "string") return <p>{value}</p>;
-  if (Array.isArray(value)) return <p>{value.join(" · ")}</p>;
-  if (!value || typeof value !== "object")
-    return <p>Nguồn được ghim ở mức trang.</p>;
-  const data = value as {
-    columns?: string[];
-    rows?: string[][];
-    text?: string;
-    table?: unknown;
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import Image from "next/image";
+import { BookOpen } from "lucide-react";
+import type { Run } from "@/lib/api";
+
+export function citationInfo(run: Run, number: number) {
+  const citation = run.result?.citations?.[number - 1];
+  if (!citation) return;
+  const source = run.reading?.sources.find((s) => s.number === number);
+  const pin = citation.report ?? run.result?.report;
+  const distinguishScope =
+    source?.scope &&
+    run.reading?.sources.some(
+      (s) => s.scope && s.scope !== source.scope && s.period === source.period,
+    );
+  return {
+    citation,
+    source,
+    name: source?.name
+      ? source.name + (distinguishScope ? " · " + source.scope : "")
+      : "Báo cáo " + number,
+    pin: pin?.filing === citation.filing ? pin : undefined,
+    path:
+      "/api/runs/" + encodeURIComponent(run.id) + "/citations/" + (number - 1),
   };
-  if (data.table)
-    return <SourceExcerpt value={data.table} answer={answer} level={level} />;
-  if (!data.rows) return <p>{data.text || "Nguồn được ghim ở mức trang."}</p>;
-  const row = data.rows[0];
-  if (
-    level === "row" &&
-    data.rows.length === 1 &&
-    data.columns?.length === row?.length &&
-    row?.length
-  ) {
-    return (
-      <>
-        <small>Dòng được dẫn</small>
-        <dl className="cite-row">
-          {row.map((value, i) => (
-            <div key={i}>
-              <dt>{data.columns?.[i] || "Cột " + (i + 1)}</dt>
-              <dd>{value === "" ? <span>Ô trống</span> : value}</dd>
+}
+
+type Info = NonNullable<ReturnType<typeof citationInfo>>;
+type Row = { columns: string[]; rows: string[][] };
+
+function isRowTable(data: unknown): data is Row {
+  if (!data || typeof data !== "object") return false;
+  const { columns, rows } = data as Row;
+  return (
+    Array.isArray(columns) && Array.isArray(rows) && rows.every(Array.isArray)
+  );
+}
+
+function cell(value: unknown) {
+  if (value === "") return <span className="muted">Ô trống</span>;
+  if (typeof value === "string" || typeof value === "number") return value;
+  return "—";
+}
+
+function TableExcerpt({ table, preview }: { table: Row; preview: boolean }) {
+  const rows = preview ? table.rows.slice(0, 3) : table.rows;
+  return (
+    <div className="reader-table">
+      <table>
+        <thead>
+          <tr>
+            {table.columns.map((v, i) => (
+              <th key={i} scope="col">
+                {cell(v)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={i}>
+              {row.map((v, c) => (
+                <td key={c}>{cell(v)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length < table.rows.length && (
+        <p>Đang xem {rows.length} dòng đầu bảng.</p>
+      )}
+    </div>
+  );
+}
+
+export function CitationExcerpt({
+  info,
+  preview = false,
+}: {
+  info: Info;
+  preview?: boolean;
+}) {
+  const { citation, source, path } = info;
+  const raw = citation.source_value;
+  const anchor = citation.pointer?.match(/\/rows\/(\d+)(?:\/(\d+))?$/);
+  const rowIndex = anchor && Number(anchor[1]);
+  const column = anchor?.[2] !== undefined ? Number(anchor[2]) : undefined;
+  const [row, setRow] = useState<Row | null | undefined>();
+  // Only the row endpoint expands a pointer into its original headers and cells.
+  useEffect(() => {
+    if (rowIndex == null) return;
+    const controller = new AbortController();
+    fetch(path + "/excerpt", { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setRow(
+            data?.level === "row" && isRowTable(data.value) ? data.value : null,
+          );
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRow(null);
+      });
+    return () => controller.abort();
+  }, [path, rowIndex]);
+
+  const table =
+    raw && typeof raw === "object" && "table" in raw ? raw.table : raw;
+  const values = row?.rows[0] ?? (Array.isArray(raw) ? raw : undefined);
+  const exactCell = column !== undefined && values && column < values.length;
+  const level =
+    rowIndex != null
+      ? column == null
+        ? "Dòng " + (rowIndex + 1)
+        : "Dòng " + (rowIndex + 1) + ", cột " + (column + 1)
+      : isRowTable(table)
+        ? "Bảng"
+        : typeof raw === "string"
+          ? "Đoạn trích"
+          : "Trang " + citation.page;
+  const text = source?.excerpt || (typeof raw === "number" ? raw : null);
+  return (
+    <div className="reader-excerpt">
+      <div className="reader-level">{level} · OCR</div>
+      {source?.title && <strong>{source.title}</strong>}
+      {values?.length ? (
+        <dl className="reader-row" data-level={exactCell ? "cell" : "row"}>
+          {values.map((v, i) => (
+            <div
+              key={i}
+              className={i === column ? "reader-highlight" : undefined}
+            >
+              <dt>{cell(row?.columns[i] || "Cột " + (i + 1))}</dt>
+              <dd>{cell(v)}</dd>
             </div>
           ))}
         </dl>
-      </>
-    );
-  }
-  // Position the visible excerpt within the cited table. This is not a cell-level citation.
-  const digits = (s: string) => s.replace(/[.,\s]/g, "");
-  const values = (answer.match(/\d+(?:[., ]\d{3})+/g) || []).map(digits);
-  const start = data.rows.findIndex((row) =>
-    row.some((c) => values.includes(digits(String(c)))),
-  );
-  return (
-    <>
-      <small>{level === "row" ? "Dòng được dẫn" : "Nguồn ở mức bảng"}</small>
-      <div className="cite-table">
-        <table>
-          <thead>
-            <tr>
-              {data.columns?.map((x, i) => (
-                <th key={i}>{x}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {data.rows
-              .slice(Math.max(0, start), Math.max(0, start) + 3)
-              .map((r, i) => (
-                <tr key={i}>
-                  {r.map((x, j) => (
-                    <td key={j}>{x}</td>
-                  ))}
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
-    </>
+      ) : isRowTable(table) ? (
+        <TableExcerpt table={table} preview={preview} />
+      ) : rowIndex != null && row === undefined ? (
+        <p role="status">Đang tải dòng trích dẫn…</p>
+      ) : text != null ? (
+        <>
+          {source?.label && <p>{source.label}</p>}
+          {source?.column && <p className="muted">{source.column}</p>}
+          <p className={column !== undefined ? "reader-highlight" : undefined}>
+            {text}
+          </p>
+        </>
+      ) : (
+        <p>Chưa có trích đoạn cho trang này.</p>
+      )}
+      {row === null && (
+        <p role="status">Không tải được dòng đầy đủ từ phiên báo cáo đã lưu.</p>
+      )}
+    </div>
   );
 }
-export function AnswerCitations({
+
+export function SourceDetails({ info }: { info: Info }) {
+  const { name, source } = info;
+  const details = [source?.company, source?.period, source?.scope]
+    .filter((part) => part && !name.includes(part))
+    .join(" · ");
+  return details ? <p className="reader-details">{details}</p> : null;
+}
+
+export function CitationLink({
   run,
-  index,
-  onSource,
+  number,
+  onOpen,
+  chip,
+  children,
 }: {
   run: Run;
-  index: number;
-  onSource?: (n: number) => void;
+  number: number;
+  onOpen: (number: number) => void;
+  chip?: boolean;
+  children?: ReactNode;
 }) {
-  const result = run.result!;
-  const [open, setOpen] = useState<{
-    n: number;
-    left: number;
-    top?: number;
-    bottom?: number;
-    anchor: number;
-    height: number;
-  } | null>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
-  const [excerpts, setExcerpts] = useState<
-    Record<number, { name: string; value: unknown; level: string }>
-  >({});
-  const active = open?.n;
-  useEffect(() => {
-    if (active === undefined || excerpts[active]) return;
-    let live = true;
-    fetch(`/api/runs/${run.id}/citations/${active}/excerpt`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((x) => {
-        if (live && x) setExcerpts((old) => ({ ...old, [active]: x }));
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [run.id, active, excerpts]);
-  const panel = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLElement | null>(null);
-  function keep() {
-    clearTimeout(closeTimer.current);
-  }
-  function close() {
+  const info = citationInfo(run, number);
+  const id = useId();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<React.CSSProperties>();
+  const keep = () => clearTimeout(timer.current);
+  function dismiss() {
     keep();
-    closeTimer.current = setTimeout(() => setOpen(null), 200);
+    setPosition(undefined);
   }
-  function show(n: number, el: HTMLElement) {
+  function leave() {
     keep();
-
-    trigger.current = el;
-    const r = el.getBoundingClientRect(),
-      bottom =
-        document.querySelector(".composer-area")?.getBoundingClientRect().top ||
-        innerHeight;
-    const width = Math.min(640, innerWidth - 24);
-    const below = bottom - r.bottom - 10,
-      above = r.top - 10;
-    const height = Math.min(350, Math.max(170, above, below));
-    const up = above >= height && below < height;
-    setOpen({
-      n,
-      left: Math.max(8, Math.min(r.left, innerWidth - width - 8)),
-      anchor: r.top,
-      top: up ? undefined : Math.min(innerHeight - height - 4, r.bottom + 4),
-      bottom: up ? innerHeight - r.top + 4 : undefined,
-      height,
+    timer.current = setTimeout(() => {
+      if (
+        trigger.current !== document.activeElement &&
+        !preview.current?.matches(":hover")
+      )
+        dismiss();
+    }, 160);
+  }
+  function show(el: HTMLElement) {
+    keep();
+    const r = el.getBoundingClientRect();
+    const width = Math.min(530, innerWidth - 20);
+    const below = innerHeight - r.bottom - 16;
+    const above = r.top - 16;
+    const upwards = below < 285 && above > below;
+    setPosition({
+      width,
+      left: Math.max(
+        10,
+        Math.min(innerWidth - width - 10, r.left + r.width / 2 - width / 2),
+      ),
+      top: upwards ? "auto" : r.bottom + 6,
+      bottom: upwards ? innerHeight - r.top + 6 : "auto",
+      maxHeight: Math.min(350, Math.max(0, upwards ? above : below)),
     });
   }
-  useEffect(() => () => clearTimeout(closeTimer.current), []);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (e: PointerEvent) => {
+  useLayoutEffect(() => {
+    const box = preview.current;
+    const el = trigger.current;
+    if (!position || !box || !el) return;
+    const anchor = el.getBoundingClientRect();
+    box.showPopover();
+    const check = () => {
+      const r = el.getBoundingClientRect();
       if (
-        !panel.current?.contains(e.target as Node) &&
-        !trigger.current?.contains(e.target as Node)
+        Math.abs(r.top - anchor.top) > 1 ||
+        Math.abs(r.left - anchor.left) > 1
       )
-        setOpen(null);
+        box.hidePopover();
     };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        trigger.current?.focus();
-        setOpen(null);
-      }
-    };
-    const resize = () => setOpen(null);
-    const scroll = (e: Event) => {
-      if (
-        !panel.current?.contains(e.target as Node) &&
-        Math.abs(
-          (trigger.current?.getBoundingClientRect().top ?? 0) - open.anchor,
-        ) > 1
-      )
-        setOpen(null);
-    };
-    document.addEventListener("scroll", scroll, true);
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", esc);
-    window.addEventListener("resize", resize);
+    const hide = () => box.hidePopover();
+    document.addEventListener("scroll", check, true);
+    window.addEventListener("resize", hide);
     return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", esc);
-      window.removeEventListener("resize", resize);
-      document.removeEventListener("scroll", scroll, true);
+      document.removeEventListener("scroll", check, true);
+      window.removeEventListener("resize", hide);
     };
-  }, [open]);
-  function url(n: number) {
-    const c = result.citations[n];
-    const pin = c.report || result.report;
-    return pin
-      ? `/evidence/${pin.document}?${new URLSearchParams({ page: String(c.page), attempt: pin.attempt, run: run.id, session: run.session, citation: String(n) })}`
-      : graphLink(run.session, run, n);
-  }
-  function link(n: number, chip: boolean) {
-    const c = result.citations[n];
-    if (!c) return `[${n + 1}]`;
-    return (
-      <a
-        key={n}
-        href={url(n)}
-        className={chip ? "source-chip" : "inline-cite"}
-        aria-label={`Nguồn ${n + 1}, ${c.filing}, trang ${c.page}`}
-        aria-haspopup="dialog"
-        onMouseEnter={(e) => show(n, e.currentTarget)}
-        onFocus={(e) => show(n, e.currentTarget)}
-        onBlur={close}
-        onMouseLeave={close}
-        onClick={(e) => {
-          if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-          e.preventDefault();
-          onSource?.(n + 1);
-          show(n, e.currentTarget);
-          requestAnimationFrame(() =>
-            panel.current?.focus({ preventScroll: true }),
-          );
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Tab" && !e.shiftKey && open?.n === n) {
-            e.preventDefault();
-            panel.current?.querySelector("a")?.focus();
-          }
-        }}
-      >
-        {chip && <BookOpen size={14} />} [{n + 1}]
-        {chip &&
-          ` ${excerpts[n]?.name || result.report_filename || (result.report && c.filing.startsWith("DOC") ? "Báo cáo PDF" : c.filing)} · Trang ${c.page}`}
-      </a>
-    );
-  }
-  const ref = open && result.citations[open.n];
-  const hasPdf = ref?.report || result.report;
+  }, [position]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  if (!info) return <>{children}</>;
+  const { citation, name, path, pin } = info;
   return (
     <>
-      <div className="answer-text" data-testid={`answer-${index}`}>
-        {(run.presentation?.answer || result.answer)
-          .split(/(\[\d+\])/g)
-          .map((s, i) => (
-            <span key={i}>
-              {/^\[\d+\]$/.test(s)
-                ? link(Number(s.slice(1, -1)) - 1, false)
-                : s}
-            </span>
-          ))}
-      </div>
-      <div className="citations">
-        {result.citations?.map((_, n) => link(n, true))}
-      </div>
-      {open &&
-        ref &&
+      <button
+        ref={trigger}
+        type="button"
+        className={
+          chip
+            ? "source-chip"
+            : children
+              ? "inline-cite operand-cite"
+              : "inline-cite"
+        }
+        aria-label={
+          children
+            ? undefined
+            : "Nguồn " + number + ", " + name + ", trang " + citation.page
+        }
+        aria-describedby={position ? id : undefined}
+        aria-haspopup="dialog"
+        onPointerEnter={(e) => {
+          if (e.pointerType === "touch") return;
+          const el = e.currentTarget;
+          keep();
+          timer.current = setTimeout(() => show(el), 120);
+        }}
+        onPointerLeave={leave}
+        onFocus={(e) => {
+          if (
+            e.currentTarget.matches(":focus-visible") &&
+            !(
+              e.relatedTarget instanceof Element &&
+              e.relatedTarget.closest(".reader-panel")
+            )
+          )
+            show(e.currentTarget);
+        }}
+        onBlur={leave}
+        onClick={(e) => {
+          dismiss();
+          e.currentTarget.focus({ preventScroll: true });
+          onOpen(number);
+        }}
+      >
+        {chip && <BookOpen size={14} aria-hidden />}
+        {children}
+        <span>[{number}]</span>
+        {chip && (
+          <span>
+            {name} · Tr. {citation.page}
+          </span>
+        )}
+      </button>
+      {position &&
         createPortal(
           <div
+            ref={preview}
+            id={id}
+            role="tooltip"
+            popover="auto"
             className="citation-pop"
-            ref={panel}
-            tabIndex={-1}
-            role="dialog"
-            aria-label="Xem nhanh nguồn"
-            style={{
-              top: open.top,
-              bottom: open.bottom,
-              left: open.left,
-              maxHeight: open.height,
+            style={position}
+            onToggle={(e) => {
+              if (e.newState === "closed") dismiss();
             }}
-            onMouseEnter={keep}
-            onMouseLeave={close}
-            onFocus={keep}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget)) close();
-            }}
+            onPointerEnter={keep}
+            onPointerLeave={leave}
           >
-            <header>
-              <strong>
-                {excerpts[open.n]?.name || result.report_filename || ref.filing}{" "}
-                · Trang {ref.page}
-              </strong>
-              {hasPdf && (
-                <a href={graphLink(run.session, run, open.n)}>Khám phá EF-EG</a>
-              )}
-              <a href={url(open.n)}>
-                {" "}
-                {hasPdf ? "Mở trang gốc" : "Mở nguồn JSON"} ↗
-              </a>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Đóng nguồn"
-                onClick={() => {
-                  trigger.current?.focus();
-                  setOpen(null);
-                }}
-              >
-                <X size={17} />
-              </button>
-            </header>
-            <div className="cite-body">
-              {hasPdf && (
-                <img
-                  src={`/api/runs/${run.id}/citations/${open.n}/image`}
-                  alt={`Trang PDF ${ref.page}`}
+            <strong>
+              [{number}] {name} · Trang {citation.page}
+            </strong>
+            <SourceDetails info={info} />
+            <div className="reader-preview">
+              {pin && (
+                <Image
+                  unoptimized
+                  width={110}
+                  height={155}
+                  src={path + "/image"}
+                  alt={"Ảnh trang " + citation.page}
+                  onError={(e) => {
+                    e.currentTarget.hidden = true;
+                  }}
                 />
               )}
-              <div>
-                <SourceExcerpt
-                  value={excerpts[open.n]?.value ?? ref.source_value}
-                  level={excerpts[open.n]?.level}
-                  answer={result.answer}
-                />
-              </div>
+              <CitationExcerpt key={path} info={info} preview />
             </div>
           </div>,
           document.body,

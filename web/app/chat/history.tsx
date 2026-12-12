@@ -1,3 +1,4 @@
+import { publicText } from "@/lib/reading";
 import { useState } from "react";
 import Link from "next/link";
 import {
@@ -45,7 +46,7 @@ export function History({
   } = chat;
   const [filter, search] = useState("");
   const rows = sessions.filter((s) =>
-    s.title
+    publicText(s.title, "Hội thoại về báo cáo")
       .toLocaleLowerCase("vi")
       .includes(filter.toLocaleLowerCase("vi").trim()),
   );
@@ -108,7 +109,7 @@ export function History({
           <div key={s.id}>
             {(!i || group(rows[i - 1]) !== group(s)) && <h3>{group(s)}</h3>}
             <button
-              title={s.title}
+              title={publicText(s.title, "Hội thoại về báo cáo")}
               className="session-item"
               disabled={sending || loading}
               aria-current={s.id === session ? "page" : undefined}
@@ -119,7 +120,7 @@ export function History({
               }}
             >
               <MessageCircle size={15} />
-              <span>{s.title}</span>
+              <span>{publicText(s.title, "Hội thoại về báo cáo")}</span>
             </button>
           </div>
         ))}

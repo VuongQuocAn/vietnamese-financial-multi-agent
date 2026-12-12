@@ -1,0 +1,241 @@
+.turn {
+  position: relative;
+  container-type: inline-size;
+}
+.answer-mode {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  float: right;
+  margin-top: -40px;
+  color: var(--muted);
+  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 5px 7px;
+  border-radius: 8px;
+}
+.answer-mode select {
+  cursor: pointer;
+  background: var(--surface);
+  border: 0;
+}
+.reading {
+  clear: both;
+  white-space: normal;
+  line-height: 1.7;
+}
+.reading .indicator {
+  font-size: 16px;
+  font-weight: 500;
+}
+.reading h3 {
+  margin: 22px 0 10px;
+  font-size: 16px;
+}
+.reading h4 {
+  margin: 0;
+  font-weight: 500;
+  line-height: 1.55;
+  font-size: 14px;
+  color: var(--muted);
+}
+.highlights {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 14px 0;
+  gap: 16px;
+}
+.highlights section {
+  border-left: 3px solid var(--accent);
+  padding-left: 15px;
+  min-width: 0;
+}
+.highlights section + section {
+  border-color: var(--success);
+}
+.highlights .claim {
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-size: clamp(17px, 3cqi, 23px);
+}
+.claim {
+  text-align: left;
+  white-space: pre-line;
+}
+.claim:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.conclusions section + section {
+  margin-top: 14px;
+}
+.conclusions .claim {
+  font-weight: 500;
+}
+.qualification {
+  margin: 8px 0;
+  color: var(--warning);
+  font-size: 14px;
+}
+.figures {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 14px;
+}
+.figures th,
+.figures td {
+  padding: 8px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+}
+.figures td,
+.figures thead th + th {
+  text-align: right;
+}
+.figures td {
+  font-weight: 500;
+}
+.figures thead th {
+  background: var(--soft);
+  font-size: 13px;
+  font-weight: 500;
+}
+.figures small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.calculation {
+  margin: 10px 0 16px;
+  font-size: 14px;
+}
+.calculation strong {
+  font-weight: 600;
+}
+.equation {
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  line-height: 2.05;
+  margin: 3px 0;
+}
+.equation b {
+  font-weight: 600;
+}
+.method,
+.calculation p,
+.source-path,
+.calculation ul {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.method {
+  margin: 12px 0 0;
+}
+.calculation ul {
+  padding-left: 20px;
+  margin: 6px 0;
+}
+.inspect-eo {
+  font-size: 12px;
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.source-path {
+  margin: 7px 0;
+}
+.progress-link {
+  display: flex;
+  gap: 15px;
+  align-items: center;
+  text-align: left;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 16px 20px;
+  border-radius: 16px;
+  width: 100%;
+}
+.progress-link strong,
+.progress-link small {
+  display: block;
+}
+.progress-link small {
+  color: var(--muted);
+  margin-top: 4px;
+  font-size: 12px;
+}
+.progress-link > span:last-child {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 13px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.progress-link:hover {
+  border-color: var(--accent);
+}
+@container (max-width:550px) {
+  .highlights {
+    grid-template-columns: 1fr;
+    gap: 11px;
+  }
+  .figures td,
+  .figures th {
+    padding: 7px 5px;
+    font-size: 13px;
+  }
+  .reading {
+    font-size: 15px;
+  }
+  .progress-link {
+    padding: 14px 10px;
+    gap: 10px;
+  }
+  .progress-link > span:last-child {
+    font-size: 0;
+    gap: 0;
+  }
+  .answer-mode {
+    margin-top: 0;
+    float: none;
+    width: fit-content;
+    margin-bottom: 10px;
+  }
+}
+
+.reading .inline-cite span,
+.reading .source-chip span:first-of-type {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+@container (max-width:550px) {
+  .figures tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+  }
+  .figures thead tr {
+    background: var(--soft);
+  }
+  .figures th,
+  .figures td {
+    border-bottom: none;
+  }
+  .figures td {
+    max-width: 54cqi;
+  }
+  .figures .operand-cite {
+    max-width: 100%;
+    text-align: right;
+  }
+  .figures small {
+    font-size: 12px;
+  }
+}

@@ -2,13 +2,24 @@ export type ReportPin = { document: string; attempt: string; filing: string };
 export type Citation = {
   report?: ReportPin;
   source_value?: unknown;
+  id?: string;
+  page_sha256?: string;
   filing: string;
   page: number;
   pointer: string;
   document_id: string;
   snapshot_id: string;
 };
+export type OutputState = {
+  id: string;
+  eo: string | number;
+  status: string;
+  depends_on?: string[];
+};
 export type Obligation = {
+  depends_on?: (string | number)[];
+  outputs?: { id: string; depends_on?: string[] }[];
+  verified_claims?: { answer?: string; citations?: Citation[] }[];
   id: number | string;
   goal: string;
   needs?: string[];
@@ -18,6 +29,8 @@ export type Obligation = {
   reason?: string;
 };
 export type Proof = {
+  eo?: string | number;
+  output?: string;
   id: string;
   expression: string;
   display: string;
@@ -46,49 +59,49 @@ export type Presentation = {
   state: "pending" | "done" | "fallback";
   answer?: string;
 };
-export type TraceCard = {
+export type ReadingSource = {
+  number: number;
+  name: string;
+  company?: string | null;
+  period?: string | null;
+  scope?: string | null;
+  title?: string | null;
+  column?: string | null;
+  label?: string | null;
+  excerpt?: string | null;
+};
+export type ReadingProof = {
+  expression: string;
+  display: string;
+  operands: Record<
+    string,
+    {
+      label?: string | null;
+      role?: string | null;
+      column?: string | null;
+      value: string;
+      scale?: string | null;
+      period?: string | null;
+      unit?: string | null;
+      citation: number;
+      citations?: number[];
+    }
+  >;
+};
+export type ReadingSection = {
   id: number | string;
-  needs: string[];
-  pending?: string;
+  title: string;
   claims: { answer: string; citations: number[] }[];
-  missing: string[];
-  checks: string[];
-  recovery: boolean;
-  choices: { answer: string; sources: string[] }[];
-  steps: {
-    phase: string;
-    retrieval: string[];
-    context: string[];
-    retrieval_count: number;
-    context_count: number;
-  }[];
-  sources: {
-    number: number;
-    page: number;
-    report: string;
-    title?: string;
-    row?: string[];
-    column?: string;
-    excerpt?: string;
-  }[];
-  proofs: {
-    expression: string;
-    display: string;
-    operands: Record<
-      string,
-      {
-        label?: string;
-        value?: string;
-        period?: string;
-        scale?: string;
-        unit?: string;
-        column?: string;
-        role?: string;
-      }
-    >;
-  }[];
+  proofs: ReadingProof[];
+  pending?: string | null;
+};
+export type Reading = {
+  sections: ReadingSection[];
+  sources: ReadingSource[];
+  limitation?: string | null;
 };
 export type Run = {
+  reading?: Reading | null;
   presentation?: Presentation;
   model?: string;
   document?: string;
@@ -109,6 +122,11 @@ export type Session = {
   attempt?: string;
 };
 export type FlowEvent = {
+  run_id?: string;
+  active_outputs?: string[];
+  active_obligations?: (string | number)[];
+  outputs?: OutputState[];
+  status?: string;
   seq: number;
   stage: string;
   phase: string;
