@@ -6,14 +6,14 @@ Bản bàn giao ngày 12/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 
 **Mục tiêu** là đưa trợ lý hỏi đáp báo cáo tài chính tiếng Việt từ bản Docker local lên web có thể dùng thực tế. Người dùng cần lần được từ từng kết luận về phép tính và nguồn gốc. Điểm nhận diện là các tác nhân có chuyển động riêng và không gian EF-EG dạng đám mây neuron 3D.
 
-**Goal hiện tại** — WEB-01 · IN_PROGRESS. Tiếp nối WEB-00 local `2d328cf`. Chưa công khai dịch vụ. Xem [checkpoint](WEB-01.md), [quyết định](DECISIONS.md) và [kiểm kê skill](skills-manifest.json).
+**Goal hiện tại** — WEB-01 · DONE. Tiếp nối WEB-00 local `2d328cf`. Chưa công khai dịch vụ. Xem [checkpoint](WEB-01.md), [quyết định](DECISIONS.md) và [kiểm kê skill](skills-manifest.json).
 
-**Việc tiếp theo** — Theo checkpoint WEB-01, so sánh ba prototype trên cùng tình huống rồi triển khai và kiểm tra giao diện. Chưa có lựa chọn thương hiệu chính thức. Giữ DACNTT làm tên tạm có thể thay tập trung.
+**Việc tiếp theo** — Chờ Owner giao WEB-02. FinTrace là tên tạm trong web/lib/brand.ts. Web đã có trang giới thiệu ở /, hội thoại ở /chat và chuyển hướng liên kết cũ. WEB-01 đã nối trạng thái cơ bản theo SSE. Chưa triển khai truy vết phụ thuộc sâu.
 
 | ID | Phạm vi | Trạng thái | Phụ thuộc |
 |---|---|---|---|
 | WEB-00 | Môi trường Codex, skill, kiểm thử và bàn giao | DONE | GITHUB-SYNC-01 · 2599384 |
-| WEB-01 | Thiết kế, giao diện chung, bộ icon động | IN_PROGRESS | WEB-00 và mốc GitHub bên dưới |
+| WEB-01 | Thiết kế, giao diện chung, bộ icon động | DONE | WEB-00 và mốc GitHub bên dưới |
 | WEB-02 | Hoạt động agent và kiểm tra bằng chứng | TODO | WEB-01 |
 | WEB-03 | EF-EG dạng đám mây neuron | TODO | WEB-01, sự kiện và liên kết nguồn của WEB-02 |
 | WEB-04 | OCR Luna song song và đối chứng Gemini | TODO | Có thể làm backend song song nếu được giao riêng |
