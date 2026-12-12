@@ -15,3 +15,12 @@
 - Chọn bố cục đọc của A, số và bằng chứng theo B, hình minh họa và sáu tác nhân của C. Dùng tên tạm FinTrace tập trung ở web/lib/brand.ts. Trang / giới thiệu, /chat làm việc, giữ URL cũ có session hoặc run bằng redirect. Không có truy vấn LLM khi vào trang.
 - Giữ Next, React, Be Vietnam Pro, Lucide và Three.js hiện có. Tách CSS theo khu vực và dùng token chung, SVG và CSS cho chuyển động. Canvas trang chủ vẽ lại khi đổi bảng màu. Không thêm thư viện. Khi thiếu WebGL2 vẫn đọc được danh sách nút. Không dựng lại renderer.
 - Khóa gửi khi chuyển phiên. Giữ nguyên nội dung và quyền phát hành theo API. Chỉ coi Verifier thành công khi sự kiện supported đi kèm kết quả complete. Không phát lại POST khi đọc kết quả lỗi, thử đọc lại GET một lần. Giới hạn khác của SSE và tracing theo roadmap WEB-02.
+
+## 12/12/2026 · WEB-02
+
+- Owner giao nhánh từ WEB-01 local 3209e87. Dùng sơ đồ động thay cho danh sách bước. Replay đọc lịch sử SSE của lượt, không chạy lại QA. Quan hệ thiết kế và sự kiện thực thi được ghi nhãn riêng.
+- Cho phép sửa backend presentation và trường quan sát tương thích ngược. Tách bản đọc khỏi kết quả QA đã lưu, mặc định có thuyết minh và công thức dựa trên dữ liệu phát hành. Không thay đổi thuật toán hoặc quyền công bố. Dùng chỉ số nguồn ngắn, truy ngược về đúng phần tử trong mảng citation của lượt.
+- Đồ thị toàn kho không cần chọn trang được đưa vào WEB-03, chưa triển khai tại đây.
+- Chọn bố cục luồng có hướng của A, kết hợp hiệu ứng truyền tín hiệu từ B. SVG và CSS riêng cho số vai trò giới hạn. Ánh sáng theo bước, quan hệ phụ thuộc đọc từ dữ liệu. Cạnh dự kiến không chứng minh đã chạy. Thời gian phát lại là minh họa.
+- Thêm reading khi đọc lượt. Website dùng chế độ Tiêu chuẩn với dữ liệu đã duyệt và bảng đối chiếu khi có. Ngừng tự gọi mô hình để viết lại sau Final và ngừng hỏi trạng thái định kỳ. Giữ POST /presentation cho khách yêu cầu riêng và giữ nguyên bản ghi cũ. GET không ghi dữ liệu.
+- Dùng lại React-PDF. PDF định vị tới trang. Khi xác định được dòng hoặc ô, tô trực tiếp trên trích đoạn OCR. Không nội suy tọa độ. Liên kết EF-EG giữ phạm vi lượt, lần xử lý và vị trí nguồn.
