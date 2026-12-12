@@ -23,9 +23,9 @@
     .answer-header,
     .answer-actions,
     .answer-actions button,
-    .attached-reports > summary,
-    .chat-file-title
-  ) {
+    .attached-reports > summary
+  ),
+.chat-file-title {
   display: flex;
   align-items: center;
   gap: 10px;
