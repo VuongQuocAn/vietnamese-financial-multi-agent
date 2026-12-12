@@ -23,8 +23,30 @@ function SourceExcerpt({
     text?: string;
     table?: unknown;
   };
-  if (data.table) return <SourceExcerpt value={data.table} answer={answer} />;
+  if (data.table)
+    return <SourceExcerpt value={data.table} answer={answer} level={level} />;
   if (!data.rows) return <p>{data.text || "Nguồn được ghim ở mức trang."}</p>;
+  const row = data.rows[0];
+  if (
+    level === "row" &&
+    data.rows.length === 1 &&
+    data.columns?.length === row?.length &&
+    row?.length
+  ) {
+    return (
+      <>
+        <small>Dòng được dẫn</small>
+        <dl className="cite-row">
+          {row.map((value, i) => (
+            <div key={i}>
+              <dt>{data.columns?.[i] || "Cột " + (i + 1)}</dt>
+              <dd>{value === "" ? <span>Ô trống</span> : value}</dd>
+            </div>
+          ))}
+        </dl>
+      </>
+    );
+  }
   // Position the visible excerpt within the cited table. This is not a cell-level citation.
   const digits = (s: string) => s.replace(/[.,\s]/g, "");
   const values = (answer.match(/\d+(?:[., ]\d{3})+/g) || []).map(digits);

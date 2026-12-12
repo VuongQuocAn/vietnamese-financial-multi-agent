@@ -309,6 +309,40 @@
   flex: 1;
   min-width: 0;
 }
+.cite-row {
+  margin: 6px 0 0;
+  display: grid;
+  gap: 5px;
+}
+.cite-row > div {
+  display: grid;
+  grid-template-columns: minmax(72px, 1fr) 2fr;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 5px;
+}
+.cite-row dt,
+.cite-row dd span {
+  color: var(--muted);
+  font-weight: 400;
+}
+.cite-row dd {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  margin: 0;
+  font-weight: 600;
+}
+.cite-row > div:first-child dd {
+  text-align: left;
+}
+@media (max-width: 570px) {
+  .cite-body:has(.cite-row) img {
+    display: none;
+  }
+  .cite-row {
+    font-size: 12px;
+  }
+}
 .cite-table {
   overflow: auto;
 }

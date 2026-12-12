@@ -64,7 +64,14 @@ export function TraceArt() {
       attributes: true,
       attributeFilter: ["data-theme"],
     });
-    return () => observer.disconnect();
+    const visibility = new IntersectionObserver(([entry]) =>
+      el.parentElement?.classList.toggle("paused", !entry.isIntersecting),
+    );
+    visibility.observe(el);
+    return () => {
+      observer.disconnect();
+      visibility.disconnect();
+    };
   }, []);
   return (
     <div

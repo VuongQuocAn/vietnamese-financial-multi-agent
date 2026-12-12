@@ -19,7 +19,11 @@ const duration = (seconds: number) =>
   seconds < 60
     ? `${Math.round(seconds)} giây`
     : `${Math.round(seconds / 60)} phút`;
-export default function Attachment({ id, onRemove, removeDisabled }: {
+export default function Attachment({
+  id,
+  onRemove,
+  removeDisabled,
+}: {
   id: string;
   onRemove: () => void;
   removeDisabled: boolean;
@@ -67,7 +71,12 @@ export default function Attachment({ id, onRemove, removeDisabled }: {
       })
     | null;
   const progress = job?.progress,
-    ocr = progress?.extraction as (NonNullable<NonNullable<typeof progress>["extraction"]> & {notes_done?: number; notes_total?: number}) | undefined,
+    ocr = progress?.extraction as
+      | (NonNullable<NonNullable<typeof progress>["extraction"]> & {
+          notes_done?: number;
+          notes_total?: number;
+        })
+      | undefined,
     discovery = progress?.discovery;
   const waiting =
     doc?.state === "needs_metadata" ||
@@ -114,13 +123,24 @@ export default function Attachment({ id, onRemove, removeDisabled }: {
     <section className="chat-file" aria-label="Báo cáo cho lượt tiếp theo">
       <div className="chat-file-title">
         <FileText size={19} />
-        <strong title={doc?.filename}>{doc?.filename || "Đang mở báo cáo…"}</strong>
+        <strong title={doc?.filename}>
+          {doc?.filename || "Đang mở báo cáo…"}
+        </strong>
         {doc && <span>{doc.page_count} trang PDF</span>}
-        <button type="button" className="chat-secondary remove-report" disabled={removeDisabled} onClick={onRemove}>
+        <button
+          type="button"
+          className="chat-secondary remove-report"
+          disabled={removeDisabled}
+          onClick={onRemove}
+        >
           <X size={14} aria-hidden="true" /> Gỡ báo cáo
         </button>
       </div>
-      <strong className="file-stage">
+      <strong
+        className="file-stage"
+        data-ready={done}
+        data-error={!!info.error || doc?.state === "failed"}
+      >
         {done
           ? doc?.state === "partial"
             ? "Sẵn sàng hỏi đáp một phần"
@@ -155,20 +175,40 @@ export default function Attachment({ id, onRemove, removeDisabled }: {
           · Đã OCR {ocr.completed_pages}/{ocr.selected_pages} trang được chọn
         </span>
       )}
-      {!!ocr?.notes_total && <span> · Đã xử lý {ocr.notes_done}/{ocr.notes_total} trang thuyết minh</span>}
-      {done && (
-        <p>
-          Chỉ mục chứa {info.coverage?.pages?.length ?? 0} trang (
-          {info.coverage?.pages?.join(", ")}).{" "}
-          {info.coverage?.notes_indexed && <>Thuyết minh trong chỉ mục: {info.coverage.notes_indexed.length}/{info.coverage.notes_indexed.length + (info.coverage.notes_inventory?.length || 0)}. </>}
-          {!!info.coverage?.notes_inventory?.length && (
+      {!!ocr?.notes_total && (
+        <span>
+          {" "}
+          · Đã xử lý {ocr.notes_done}/{ocr.notes_total} trang thuyết minh
+        </span>
+      )}
+      {done && !!info.coverage?.pages?.length && (
+        <details>
+          <summary>Đã lập chỉ mục {info.coverage.pages.length} trang</summary>
+          Trang {info.coverage.pages.join(", ")}.{" "}
+          {!!info.coverage?.notes_indexed?.length && (
             <>
-              Trang thuyết minh còn thiếu: {info.coverage.notes_inventory.map(p => info.coverage?.projection_issues?.[p] ? p + " (" + info.coverage.projection_issues[p] + ")" : p).join(", ")}.
+              Thuyết minh trong chỉ mục: {info.coverage.notes_indexed.length}/
+              {info.coverage.notes_indexed.length +
+                (info.coverage.notes_inventory?.length || 0)}
+              .{" "}
             </>
           )}
-        </p>
+          {!!info.coverage?.notes_inventory?.length && (
+            <>
+              Trang thuyết minh còn thiếu:{" "}
+              {info.coverage.notes_inventory
+                .map((p) =>
+                  info.coverage?.projection_issues?.[p]
+                    ? p + " (" + info.coverage.projection_issues[p] + ")"
+                    : p,
+                )
+                .join(", ")}
+              .
+            </>
+          )}
+        </details>
       )}
-      {doc && Number.isFinite(elapsed) && (
+      {doc && !done && Number.isFinite(elapsed) && (
         <small>
           Đã chạy {duration(elapsed)}
           {!finish &&

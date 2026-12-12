@@ -79,7 +79,11 @@ export function Composer({ chat }: { chat: ChatState }) {
         )}
         {error && (
           <div role="alert" className="error-banner">
-            <p>{error}</p>
+            <p>
+              {error.includes("OPENAI_API_KEY")
+                ? "Chưa cấu hình dịch vụ AI. Bạn vẫn có thể xem hội thoại đã lưu, tài liệu và đồ thị."
+                : error}
+            </p>
             <button aria-label="Đóng thông báo" onClick={() => setError("")}>
               <X size={17} />
             </button>

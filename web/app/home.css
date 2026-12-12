@@ -141,7 +141,7 @@ body:has(.landing) {
   height: auto;
   left: -2.5%;
   top: -6%;
-  animation: unfurl 3.6s var(--ease) backwards;
+  animation: unfurl 2.2s var(--ease) backwards;
   transition: transform 1.4s var(--ease);
 }
 .trace-art:has(button:hover) canvas {

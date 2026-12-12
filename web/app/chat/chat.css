@@ -662,6 +662,15 @@
   flex: none;
 }
 .file-stage {
+  color: var(--warning);
+}
+.file-stage[data-error="true"] {
+  color: var(--danger);
+}
+.chat-file summary {
+  padding: 4px 0;
+}
+.file-stage[data-ready="true"] {
   color: var(--success);
 }
 .chat-file small {
