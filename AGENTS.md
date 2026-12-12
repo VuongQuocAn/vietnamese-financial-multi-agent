@@ -2,7 +2,9 @@
 
 ## Checkout làm việc duy nhất
 
-- Mọi task mới làm trực tiếp trong `D:\DuAnCNTT\multi_agent` trên branch `main`.
+- Làm trực tiếp trên một checkout chính của nhánh `main`. Với DACNTT Web,
+  dùng checkout đã được Owner chọn có lịch sử chứa mốc ở `docs/web/PLAN.md`.
+  Với task nghiên cứu cũ giữ checkout chính đã chỉ định cho nghiên cứu.
 - Không tự tạo Git worktree, clone hoặc checkout phụ.
 - Nếu xung đột hoặc local edits khiến không thể thao tác an toàn, dừng ở
   `BLOCKED` và báo Project Owner.
@@ -12,6 +14,21 @@
 Python 3.11+, ưu tiên Modular Monolith. DACNTT là prototype nghiên cứu Multi-Agent
 thích ứng cho báo cáo tài chính, độc lập với LLM provider, chạy local single-user;
 không phải sản phẩm enterprise.
+
+## DACNTT Web
+
+- Đọc `docs/web/PLAN.md` và checkpoint WEB-XX được giao. Mở `DECISIONS.md` khi
+  đụng ranh giới kỹ thuật. Registry trong planning tiếp tục theo dõi nghiên cứu.
+  Kiểm tra root, worktree, branch, HEAD, status và diff trước khi sửa.
+- Giữ Hybrid H mặc định Web/API, không chuyển sang A khi H BLOCKED. CLI và
+  benchmark cũ dùng A. QA V2 ở nhánh nghiên cứu. Giữ nguyên dữ liệu và script riêng.
+- Chọn skill theo việc. Dùng `dacntt-project-context` khi resume,
+  `dacntt-workspace-manager` khi có nhiều checkout. Tự triển khai, kiểm thử và
+  tự review trong Goal được giao. Khi được phép phân công, tách phạm vi ghi
+  và ưu tiên reviewer độc lập. Agent chính tích hợp và xác minh.
+- Dùng `dacntt-checkpoint` sau mốc quan trọng, `dacntt-release-check` khi bàn giao.
+  Ghi riêng local, commit, push và CI. Không tự mở Goal mới hay mở rộng quyền.
+  Riêng WEB-00, Owner cho phép tự kết luận DONE theo bằng chứng.
 
 ## Research-First, Minimal Engineering, Low Codex Quota
 

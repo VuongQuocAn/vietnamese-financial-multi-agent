@@ -1,0 +1,237 @@
+{
+  "goal": "DACNTT-WEB-00",
+  "date": "2026-12-12",
+  "baseline": "2599384778715fc3a4ae09f9cc1181686093ae78",
+  "discovery": {
+    "method": "codex-cli 0.163.0 app-server stdio · initialize, skills/list với cwd repo, forceReload, không tạo lượt model",
+    "errors": 0,
+    "cliBefore": {
+      "system": 5,
+      "plugin": 8,
+      "standalone": 13,
+      "repo": 0,
+      "total": 26
+    },
+    "cliAfter": {
+      "system": 5,
+      "plugin": 8,
+      "standalone": 21,
+      "repo": 4,
+      "total": 38
+    },
+    "sessionBefore": {
+      "system": 4,
+      "plugin": 42,
+      "standalone": 13,
+      "repo": 0,
+      "total": 59
+    },
+    "note": "CLI và catalog phiên là hai phép đo khác nhau. CLI có review-agent. Phiên hiện hành chưa nạp lại. ZIP có danh sách trước và sau."
+  },
+  "userRoot": "~/.agents/skills",
+  "repoRoot": ".agents/skills",
+  "evidence": "Mọi mục dưới đây có trong skills/list sau cài. QA V2 khớp SHA-256 từng tệp. Đã đọc SKILL.md của tám mục mới và kiểm cây tệp theo Git blob. Quy tắc văn bản được dùng qua đọc trực tiếp. Không suy ra tự kích hoạt từ discovery.",
+  "existing": [
+    {
+      "name": "experimental-design",
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "sha": "06ce43d059369d7e1d7c3dad9f9df57c120f9368",
+      "matchedFiles": 7,
+      "usedQA2": true,
+      "web00": "Kiểm kê, chưa áp dụng"
+    },
+    {
+      "name": "scientific-critical-thinking",
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "sha": "06ce43d059369d7e1d7c3dad9f9df57c120f9368",
+      "matchedFiles": 9,
+      "usedQA2": true,
+      "web00": "Kiểm kê, chưa áp dụng"
+    },
+    {
+      "name": "statistical-analysis",
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "sha": "06ce43d059369d7e1d7c3dad9f9df57c120f9368",
+      "matchedFiles": 7,
+      "usedQA2": true,
+      "web00": "Kiểm kê, chưa áp dụng"
+    },
+    {
+      "name": "literature-review",
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "sha": "06ce43d059369d7e1d7c3dad9f9df57c120f9368",
+      "matchedFiles": 12,
+      "usedQA2": true,
+      "web00": "Kiểm kê, chưa áp dụng"
+    },
+    {
+      "name": "langgraph-fundamentals",
+      "repo": "langchain-ai/langchain-skills",
+      "sha": "731a2bda39d1f75952d56aeeb92aa77b83e62a9b",
+      "matchedFiles": 1,
+      "usedQA2": false,
+      "web00": "Chỉ đọc thông báo retired, thay bằng langchain-build-agent"
+    },
+    {
+      "name": "langchain-eval-engineering",
+      "repo": "langchain-ai/langchain-skills",
+      "sha": "731a2bda39d1f75952d56aeeb92aa77b83e62a9b",
+      "matchedFiles": 21,
+      "usedQA2": true,
+      "web00": "Kiểm kê, chưa áp dụng"
+    },
+    {
+      "name": "langchain-build-agent",
+      "repo": "langchain-ai/langchain-skills",
+      "sha": "731a2bda39d1f75952d56aeeb92aa77b83e62a9b",
+      "matchedFiles": 1,
+      "usedQA2": true,
+      "web00": "Kiểm kê, chưa áp dụng"
+    },
+    {
+      "name": "systematic-debugging",
+      "repo": "obra/superpowers",
+      "sha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "matchedFiles": 6,
+      "usedQA2": true,
+      "web00": "Kiểm kê, chưa áp dụng"
+    },
+    {
+      "name": "test-driven-development",
+      "repo": "obra/superpowers",
+      "sha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "matchedFiles": 2,
+      "usedQA2": true,
+      "web00": "Kiểm kê, chưa áp dụng"
+    },
+    {
+      "name": "writing-plans",
+      "repo": "obra/superpowers",
+      "sha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "matchedFiles": 1,
+      "usedQA2": true,
+      "web00": "Kiểm kê, chưa áp dụng"
+    },
+    {
+      "name": "verification-before-completion",
+      "repo": "obra/superpowers",
+      "sha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "matchedFiles": 1,
+      "usedQA2": true,
+      "web00": "Soát diff, kiểm SHA và đóng gói"
+    },
+    {
+      "name": "requesting-code-review",
+      "repo": "obra/superpowers",
+      "sha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "matchedFiles": 2,
+      "usedQA2": true,
+      "web00": "H4 · reviewer riêng theo mẫu"
+    },
+    {
+      "name": "receiving-code-review",
+      "repo": "obra/superpowers",
+      "sha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "matchedFiles": 1,
+      "usedQA2": true,
+      "web00": "Đối chiếu phản hồi về AGENTS và trạng thái roadmap"
+    }
+  ],
+  "installed": [
+    {
+      "name": "vercel-react-best-practices",
+      "repo": "vercel-labs/agent-skills",
+      "source": "skills/react-best-practices",
+      "sha": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "files": 76,
+      "license": "MIT",
+      "web00": "H4 · đối chiếu js-batch-dom-css với vòng vẽ nhãn",
+      "skillSha256": "0d00155e1626c715a89a7d006f46b388df2bbe955cf46f67ca05dce49babeec5"
+    },
+    {
+      "name": "vercel-composition-patterns",
+      "repo": "vercel-labs/agent-skills",
+      "source": "skills/composition-patterns",
+      "sha": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "files": 14,
+      "license": "MIT",
+      "web00": "H4 · đọc state-decouple-implementation, xem ranh giới Explorer và Scene, chưa refactor",
+      "skillSha256": "bb3fd3c7778f65e40abcdb4eebac909ea563e72ad30dd7fa28e655c45d64113b"
+    },
+    {
+      "name": "web-design-guidelines",
+      "repo": "vercel-labs/agent-skills",
+      "source": "skills/web-design-guidelines",
+      "sha": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "files": 2,
+      "license": "MIT",
+      "web00": "H6 · soát focus, nút và cách nhóm thao tác DOM. Kiểm hash snapshot hướng dẫn",
+      "skillSha256": "360b1240acfffa95e76373db9f837a1f28aba8f6d4c361e3d588be0eaefaa070"
+    },
+    {
+      "name": "frontend-design",
+      "repo": "anthropics/skills",
+      "source": "skills/frontend-design",
+      "sha": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "files": 2,
+      "license": "Apache-2.0",
+      "web00": "H5 · lọc đề xuất kiểu chữ, bố cục theo nghiệp vụ",
+      "skillSha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3"
+    },
+    {
+      "name": "webapp-testing",
+      "repo": "anthropics/skills",
+      "source": "skills/webapp-testing",
+      "sha": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "files": 6,
+      "license": "Apache-2.0",
+      "web00": "H6 · with_server.py --help, dùng quy trình Playwright Python, tự quản lý server",
+      "skillSha256": "51b7349e77ec63b7744a6f63647e7566a0b4d2e301121cc10e8c2113af6556a2"
+    },
+    {
+      "name": "dispatching-parallel-agents",
+      "repo": "obra/superpowers",
+      "source": "skills/dispatching-parallel-agents",
+      "sha": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "files": 1,
+      "license": "MIT",
+      "web00": "H1–H3 và review phạm vi · hai agent độc lập chỉ đọc",
+      "skillSha256": "1968923066f3b707eb01d1992cdf4c42284c3855f70253b9cd5000ff45fca13c"
+    },
+    {
+      "name": "gh-fix-ci",
+      "repo": "openai/skills",
+      "source": "skills/.curated/gh-fix-ci",
+      "sha": "49f948faa9258a0c61caceaf225e179651397431",
+      "files": 6,
+      "license": "Apache-2.0",
+      "web00": "inspect_pr_checks.py --help và truy vấn PR 11 cũ, exit 0. Chưa thử ca CI lỗi",
+      "skillSha256": "7b326b4a2f0f5f85122144628ec02077e48841e0e0e82efce88b3415bcfb7c26"
+    },
+    {
+      "name": "ui-ux-pro-max",
+      "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "source": ".claude/skills/ui-ux-pro-max",
+      "sha": "24355cfcc5296872bd9ebda9fe523f8b92230075",
+      "files": 89,
+      "license": "MIT",
+      "web00": "H5 · validate_data, search UX, Three.js và design system trên Windows",
+      "skillSha256": "e395a1377174ffd6e2aa00a63e7e16df6afe6fcb32c2210bbac2b60117e4e0fd"
+    }
+  ],
+  "project": {
+    "version": "Commit chứa manifest này",
+    "validation": "quick_validate.py đạt 4/4",
+    "usage": {
+      "dacntt-checkpoint": "H3 · đọc checkpoint đang chạy",
+      "dacntt-project-context": "H1 · khôi phục không có lịch sử chat",
+      "dacntt-release-check": "Review phạm vi độc lập và soát gói",
+      "dacntt-workspace-manager": "H2 · xác định một worktree, hai script riêng"
+    }
+  },
+  "sourceNotes": [
+    "Cài bằng skill-installer --method download --ref <sha> --path <source> --name <name> --dest <userRoot>. Chỉ cài phần thiếu.",
+    "Số tệp mới tính trong thư mục upstream, không tính bản LICENSE gốc bổ sung cho Superpowers và UI UX Pro Max. Vercel khai MIT trong README.",
+    "UI UX Pro Max dùng gói đầy đủ, đường dẫn script tương đối, khớp cấu trúc templates/platforms/codex.json. Python stdlib, không cần cài CLI toàn cục."
+  ]
+}
