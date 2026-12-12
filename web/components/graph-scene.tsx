@@ -1,14 +1,14 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Focus, Minus, Plus, Rotate3D } from "lucide-react";
 
 export const styles = {
-  source_fact: { name: "Dữ kiện", symbol: "●", color: "#63f1cb" },
-  table: { name: "Bảng", symbol: "■", color: "#81bdff" },
-  text: { name: "Văn bản", symbol: "▲", color: "#edbd80" },
-  anchor: { name: "Vị trí nguồn", symbol: "◆", color: "#96cece" },
+  source_fact: { name: "Dữ kiện", symbol: "●", color: "#64deff" },
+  table: { name: "Bảng", symbol: "■", color: "#8ba9ff" },
+  text: { name: "Văn bản", symbol: "▲", color: "#ffbf85" },
+  anchor: { name: "Vị trí nguồn", symbol: "◆", color: "#b9c9ec" },
   derived_metric: { name: "Chỉ tiêu dẫn xuất", symbol: "⬢", color: "#d7a7ef" },
 };
 export type GraphNode = {
@@ -197,7 +197,7 @@ function glyph(kind: keyof typeof styles) {
   ctx.fillStyle = color;
   ctx.fill();
   ctx.lineWidth = 3;
-  ctx.strokeStyle = "#e7fffc";
+  ctx.strokeStyle = "#f7fbff";
   ctx.stroke();
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -214,6 +214,7 @@ export function GraphScene({
   onSelect: (n: GraphNode) => void;
   fromCitation: boolean;
 }) {
+  const [unavailable, setUnavailable] = useState(false);
   const host = useRef<HTMLDivElement>(null),
     overlay = useRef<HTMLDivElement>(null);
   const cache = useRef(new Map<string, Vec>()),
@@ -228,6 +229,26 @@ export function GraphScene({
     selectRef.current = onSelect;
   }, [onSelect]);
   useEffect(() => {
+    if (unavailable) return;
+    const canvas = document.createElement("canvas");
+    let renderer: THREE.WebGLRenderer;
+    try {
+      // Probe the same canvas to avoid a second context on limited GPUs.
+      const context = canvas.getContext("webgl2", {
+        antialias: true,
+        alpha: true,
+      });
+      if (!context) throw new Error("WebGL 2 unavailable");
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        context,
+        antialias: true,
+        alpha: true,
+      });
+    } catch {
+      const fallback = requestAnimationFrame(() => setUnavailable(true));
+      return () => cancelAnimationFrame(fallback);
+    }
     const el = host.current!,
       layer = overlay.current!;
     const neighbors = layout(graph, cache.current),
@@ -235,7 +256,6 @@ export function GraphScene({
     const byId = new Map(graph.nodes.map((n) => [n.node_id, n]));
     const scene = new THREE.Scene(),
       camera = new THREE.PerspectiveCamera(41, 1, 0.1, 2000);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     el.prepend(renderer.domElement);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -281,7 +301,7 @@ export function GraphScene({
       const a = coords.get(e.source)!,
         b = coords.get(e.target)!;
       const material = new THREE.LineBasicMaterial({
-        color: 0x5d9ba5,
+        color: 0x608fd9,
         transparent: true,
         opacity: 0.56,
       });
@@ -312,7 +332,7 @@ export function GraphScene({
       const dir = curve.getTangent(1).normalize();
       const tip = new THREE.Mesh(
         new THREE.ConeGeometry(0.65, 2, 5),
-        new THREE.MeshBasicMaterial({ color: 0x85e4cd }),
+        new THREE.MeshBasicMaterial({ color: 0x7cd7ff }),
       );
       tip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       tip.position.copy(b).addScaledVector(dir, -3.7);
@@ -322,7 +342,7 @@ export function GraphScene({
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(3.3, 3.65, 64),
       new THREE.MeshBasicMaterial({
-        color: 0x8bffe4,
+        color: 0xb6f1ff,
         side: THREE.DoubleSide,
         depthTest: false,
       }),
@@ -412,10 +432,18 @@ export function GraphScene({
         const key = n.node_id,
           main = key === active,
           hot = key === hover;
+        l.dataset.selected = String(main);
         if (
           !main &&
           !hot &&
-          used.length >= (distance < baseDistance * 0.76 ? 12 : 5)
+          used.length >=
+            (distance < baseDistance * 0.76
+              ? w < 580
+                ? 6
+                : 12
+              : w < 580
+                ? 3
+                : 5)
         )
           continue;
         const compact = !main && !hot;
@@ -430,7 +458,6 @@ export function GraphScene({
           continue;
         l.textContent = caption;
         l.dataset.kind = n.kind;
-        l.dataset.selected = String(main);
         l.title = caption;
         l.hidden = false;
         const width = l.offsetWidth,
@@ -441,13 +468,13 @@ export function GraphScene({
         const candidates = [above, py + 14];
         const y = candidates.find(
           (top) =>
-            top >= 55 &&
+            top >= 62 &&
             top + l.offsetHeight < h - 55 &&
             !used.some(
               (r) =>
                 x < r.x + r.w + 8 &&
                 x + width + 8 > r.x &&
-                Math.abs(top - r.y) < 29,
+                Math.abs(top - r.y) < 34,
             ),
         );
         if (y === undefined) {
@@ -480,9 +507,13 @@ export function GraphScene({
       request();
     }
     function resize() {
-      camera.aspect = el.clientWidth / Math.max(1, el.clientHeight);
+      if (!el.clientWidth || !el.clientHeight) return;
+      const previous = camera.aspect;
+      camera.aspect = el.clientWidth / el.clientHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(el.clientWidth, el.clientHeight);
+      // Refit after rotating a device or moving between split and stacked panes.
+      if (Math.abs(camera.aspect - previous) > 0.01) overview();
       request();
     }
     resize();
@@ -546,8 +577,8 @@ export function GraphScene({
           edge.source === id ||
           edge.target === id ||
           paths.some((p) => p.link.edge === edge);
-        line.material.color.setHex(lit ? 0x85f9dc : 0x4c8996);
-        line.material.opacity = lit ? 0.94 : 0.54;
+        line.material.color.setHex(lit ? 0x72dfff : 0x5077bf);
+        line.material.opacity = lit ? 0.83 : 0.42;
         tip.visible = lit;
       }
       pulse =
@@ -615,7 +646,6 @@ export function GraphScene({
     dots.forEach((d, k) => {
       d.userData.id = k;
     });
-    const canvas = renderer.domElement;
     const down = (e: PointerEvent) => {
       startX = e.clientX;
       startY = e.clientY;
@@ -675,10 +705,31 @@ export function GraphScene({
       canvas.remove();
       layer.replaceChildren();
     };
-  }, [graph, fromCitation]);
+  }, [graph, fromCitation, unavailable]);
   useEffect(() => {
     commands.current?.select(selected);
   }, [selected, graph, fromCitation]);
+  if (unavailable) {
+    return (
+      <section className="net-fallback" aria-label="Danh sách nút EF-EG">
+        <h2>Danh sách nút nguồn</h2>
+        <p role="status">
+          Trình duyệt không mở được đồ thị 3D. Chọn nút để đọc bằng chứng.
+        </p>
+        {graph.nodes.map((node) => (
+          <button
+            key={node.node_id}
+            onClick={() => onSelect(node)}
+            aria-pressed={node.node_id === selected}
+          >
+            <strong>{styles[node.kind].name}</strong>
+            {nodeLabel(node)}
+            {node.detail.page && <small>Trang {node.detail.page}</small>}
+          </button>
+        ))}
+      </section>
+    );
+  }
   const kinds = Object.keys(styles).filter((k) =>
     graph.nodes.some((n) => n.kind === k),
   ) as (keyof typeof styles)[];

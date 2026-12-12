@@ -1,84 +1,173 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileUp, Plus } from "lucide-react";
+import { FileUp, Plus, X } from "lucide-react";
+
+function ReportStack() {
+  return (
+    <svg
+      className="report-stack"
+      viewBox="0 0 96 80"
+      fill="none"
+      aria-hidden="true"
+    >
+      <g stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+        <rect
+          x="28"
+          y="7"
+          width="45"
+          height="59"
+          rx="5"
+          transform="rotate(14 28 7)"
+          fill="currentColor"
+          fillOpacity=".14"
+        />
+        <g transform="rotate(-8 48 40)">
+          <path
+            d="M29 9H58L71 22V66Q71 71 66 71H29Q24 71 24 66V14Q24 9 29 9Z"
+            fill="var(--surface)"
+          />
+          <path
+            d="M58 9V22H71M33 23H48M33 29H43M33 60H61"
+            strokeLinecap="round"
+          />
+          <path
+            d="M34 54V46H39V54M45 54V41H50V54M56 54V35H61V54"
+            fill="currentColor"
+            fillOpacity=".32"
+          />
+        </g>
+      </g>
+      <path
+        d="M79 7V17M74 12H84M9 44H15M12 41V47"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 export function UploadDropzone() {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
-  const busy = useRef(false);
+  const request = useRef<XMLHttpRequest | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
 
+  useEffect(() => () => request.current?.abort(), []);
+
   function select(files: File[]) {
-    if (busy.current) return;
-    setError("");
-    setFile(null);
+    if (request.current || !files.length) return;
     setProgress(null);
     if (files.length !== 1 || !/\.pdf$/i.test(files[0].name)) {
+      setFile(null);
       setError("Vui lòng chọn đúng một tệp PDF.");
       return;
     }
+    setError("");
     setFile(files[0]);
   }
 
   function upload() {
-    if (!file || busy.current) return;
-    busy.current = true;
+    if (!file || request.current) return;
     setUploading(true);
+    setProgress(null);
     setError("");
     const data = new FormData();
     data.append("file", file);
     const xhr = new XMLHttpRequest();
+    request.current = xhr;
     xhr.open("POST", "/api/documents");
     xhr.responseType = "json";
     xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable)
-        setProgress(Math.round((event.loaded / event.total) * 100));
+      if (event.lengthComputable && event.total > 0)
+        setProgress(Math.floor((event.loaded / event.total) * 100));
     };
-    const finish = () => {
-      busy.current = false;
+    function fail(message: string) {
+      request.current = null;
       setUploading(false);
-    };
-    xhr.onerror = () => {
-      finish();
-      setError("Không kết nối được backend. Vui lòng thử lại.");
-    };
+      setError(message);
+    }
+    xhr.onerror = () => fail("Mất kết nối khi tải báo cáo. Vui lòng thử lại.");
     xhr.onload = () => {
-      finish();
-      if (xhr.status === 201 && xhr.response?.id)
-        router.push(`/documents/${xhr.response.id}`);
-      else
-        setError(
-          xhr.response?.error?.message ?? "Upload thất bại. Vui lòng thử lại.",
+      if (xhr.status !== 201 || !xhr.response?.id) {
+        fail(
+          xhr.response?.error?.message ?? "Tải tệp thất bại. Vui lòng thử lại.",
         );
+        return;
+      }
+      request.current = null;
+      setUploading(false);
+      setFile(null);
+      const session = new URLSearchParams(location.search).get("session");
+      router.push(
+        `/documents/${xhr.response.id}${session ? "?session=" + encodeURIComponent(session) : ""}`,
+      );
     };
     xhr.send(data);
   }
+
   return (
     <section
-      className={`upload-zone ${dragging ? "dragging" : ""}`}
+      className={`upload-zone${dragging ? " dragging" : ""}`}
       aria-labelledby="upload-title"
       onDragOver={(event) => {
         event.preventDefault();
-        setDragging(true);
+        if (!request.current) setDragging(true);
       }}
-      onDragLeave={() => setDragging(false)}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          setDragging(false);
+      }}
       onDrop={(event) => {
         event.preventDefault();
         setDragging(false);
         select(Array.from(event.dataTransfer.files));
       }}
     >
-      <span className="upload-icon">
-        <FileUp size={30} strokeWidth={1.6} />
-      </span>
-      <h2 id="upload-title">Tải báo cáo tài chính lên</h2>
-      <p>Kéo thả PDF tại đây hoặc chọn tệp. Hỗ trợ báo cáo scan.</p>
+      <ReportStack />
+      <div className="upload-description">
+        <h2 id="upload-title">
+          {dragging
+            ? "Thả tệp PDF tại đây"
+            : file
+              ? "Báo cáo đã chọn"
+              : "Thêm báo cáo tài chính"}
+        </h2>
+        <p id="upload-note" role="status">
+          {file ? (
+            <>
+              {file.name} · {(file.size / 1024 / 1024).toFixed(2)} MiB
+            </>
+          ) : (
+            "Kéo thả một tệp PDF vào đây. Hỗ trợ cả báo cáo scan."
+          )}
+        </p>
+        {uploading && (
+          <div className="upload-progress" role="status">
+            <progress
+              aria-label="Tiến độ gửi PDF"
+              value={progress ?? undefined}
+              max={100}
+            />
+            {progress === null
+              ? "Đang gửi PDF…"
+              : progress === 100
+                ? "Đã gửi tệp, đang kiểm tra PDF…"
+                : `Đã gửi ${progress}%`}
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="error-message">
+            {error}
+          </p>
+        )}
+      </div>
       <input
         ref={input}
         type="file"
@@ -90,45 +179,37 @@ export function UploadDropzone() {
           event.target.value = "";
         }}
       />
-      <button
-        className="button primary"
-        disabled={uploading}
-        onClick={() => input.current?.click()}
-        aria-describedby="upload-note"
-      >
-        <Plus size={17} /> Chọn tệp PDF
-      </button>
-      {file && (
-        <div className="upload-selection">
-          <p>
-            {file.name} · {(file.size / 1024 / 1024).toFixed(2)} MiB
-          </p>
+      {file ? (
+        <div className="upload-actions">
+          <button
+            className="button"
+            aria-label="Bỏ tệp đã chọn"
+            disabled={uploading}
+            onClick={() => {
+              setFile(null);
+              setError("");
+            }}
+          >
+            <X size={17} aria-hidden="true" />
+          </button>
           <button
             className="button primary"
             onClick={upload}
             disabled={uploading}
           >
+            <FileUp size={17} aria-hidden="true" />
             {uploading ? "Đang tải lên…" : "Tải lên và nhận diện"}
           </button>
         </div>
+      ) : (
+        <button
+          className="button primary"
+          onClick={() => input.current?.click()}
+          aria-describedby="upload-note"
+        >
+          <Plus size={18} aria-hidden="true" /> Chọn tệp PDF
+        </button>
       )}
-      {uploading && (
-        <p role="status">
-          {progress === null
-            ? "Đang gửi PDF…"
-            : progress === 100
-              ? "Đã gửi tệp, đang kiểm tra PDF…"
-              : `Đã gửi ${progress}%`}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="error-message">
-          {error}
-        </p>
-      )}
-      <p id="upload-note" className="upload-note">
-        Không cần nhập mã chứng khoán, năm hoặc chọn trang trước khi tải lên.
-      </p>
     </section>
   );
 }

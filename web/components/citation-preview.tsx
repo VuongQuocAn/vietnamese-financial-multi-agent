@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen } from "lucide-react";
+import { BookOpen, X } from "lucide-react";
 import { graphLink, type Run } from "@/lib/api";
 
 function SourceExcerpt({
@@ -72,7 +72,9 @@ export function AnswerCitations({
   const [open, setOpen] = useState<{
     n: number;
     left: number;
-    top: number;
+    top?: number;
+    bottom?: number;
+    anchor: number;
     height: number;
   } | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -106,7 +108,7 @@ export function AnswerCitations({
   }
   function show(n: number, el: HTMLElement) {
     keep();
-    onSource?.(n + 1);
+
     trigger.current = el;
     const r = el.getBoundingClientRect(),
       bottom =
@@ -115,13 +117,14 @@ export function AnswerCitations({
     const width = Math.min(640, innerWidth - 24);
     const below = bottom - r.bottom - 10,
       above = r.top - 10;
-    const height = Math.min(320, Math.max(above, below));
-    const top =
-      below >= height ? r.bottom + 4 : Math.max(4, r.top - height - 4);
+    const height = Math.min(350, Math.max(170, above, below));
+    const up = above >= height && below < height;
     setOpen({
       n,
       left: Math.max(8, Math.min(r.left, innerWidth - width - 8)),
-      top,
+      anchor: r.top,
+      top: up ? undefined : Math.min(innerHeight - height - 4, r.bottom + 4),
+      bottom: up ? innerHeight - r.top + 4 : undefined,
       height,
     });
   }
@@ -142,6 +145,16 @@ export function AnswerCitations({
       }
     };
     const resize = () => setOpen(null);
+    const scroll = (e: Event) => {
+      if (
+        !panel.current?.contains(e.target as Node) &&
+        Math.abs(
+          (trigger.current?.getBoundingClientRect().top ?? 0) - open.anchor,
+        ) > 1
+      )
+        setOpen(null);
+    };
+    document.addEventListener("scroll", scroll, true);
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", esc);
     window.addEventListener("resize", resize);
@@ -149,6 +162,7 @@ export function AnswerCitations({
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", esc);
       window.removeEventListener("resize", resize);
+      document.removeEventListener("scroll", scroll, true);
     };
   }, [open]);
   function url(n: number) {
@@ -173,9 +187,13 @@ export function AnswerCitations({
         onBlur={close}
         onMouseLeave={close}
         onClick={(e) => {
+          if (e.ctrlKey || e.metaKey || e.shiftKey) return;
           e.preventDefault();
+          onSource?.(n + 1);
           show(n, e.currentTarget);
-          panel.current?.focus();
+          requestAnimationFrame(() =>
+            panel.current?.focus({ preventScroll: true }),
+          );
         }}
         onKeyDown={(e) => {
           if (e.key === "Tab" && !e.shiftKey && open?.n === n) {
@@ -217,7 +235,12 @@ export function AnswerCitations({
             tabIndex={-1}
             role="dialog"
             aria-label="Xem nhanh nguồn"
-            style={{ top: open.top, left: open.left, maxHeight: open.height }}
+            style={{
+              top: open.top,
+              bottom: open.bottom,
+              left: open.left,
+              maxHeight: open.height,
+            }}
             onMouseEnter={keep}
             onMouseLeave={close}
             onFocus={keep}
@@ -227,7 +250,8 @@ export function AnswerCitations({
           >
             <header>
               <strong>
-                {excerpts[open.n]?.name || ref.filing} · Trang {ref.page}
+                {excerpts[open.n]?.name || result.report_filename || ref.filing}{" "}
+                · Trang {ref.page}
               </strong>
               {hasPdf && (
                 <a href={graphLink(run.session, run, open.n)}>Khám phá EF-EG</a>
@@ -236,6 +260,17 @@ export function AnswerCitations({
                 {" "}
                 {hasPdf ? "Mở trang gốc" : "Mở nguồn JSON"} ↗
               </a>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Đóng nguồn"
+                onClick={() => {
+                  trigger.current?.focus();
+                  setOpen(null);
+                }}
+              >
+                <X size={17} />
+              </button>
             </header>
             <div className="cite-body">
               {hasPdf && (

@@ -1,31 +1,32 @@
-import { Suspense } from "react";
-import GraphMenuLink from "@/components/graph-menu-link";
-import Link from "next/link";
 import type { Metadata } from "next";
+import Navigation from "@/components/navigation";
+import { brand } from "@/lib/brand";
 import "@fontsource/be-vietnam-pro/vietnamese-400.css";
 import "@fontsource/be-vietnam-pro/vietnamese-500.css";
 import "@fontsource/be-vietnam-pro/vietnamese-600.css";
 import "@fontsource/be-vietnam-pro/vietnamese-700.css";
 import "@fontsource/be-vietnam-pro/latin-400.css";
+import "@fontsource/be-vietnam-pro/latin-500.css";
 import "@fontsource/be-vietnam-pro/latin-600.css";
+import "@fontsource/be-vietnam-pro/latin-700.css";
 import "./globals.css";
+import "./agents.css";
 
 export const metadata: Metadata = {
-  title: "DACNTT · Hỏi đáp có bằng chứng",
-  description: "EO local demo",
+  title: brand + " · Trợ lý phân tích báo cáo tài chính",
+  description:
+    "Hỏi về báo cáo tài chính tiếng Việt, xem phép tính và mở nguồn của từng kết luận.",
 };
+// Apply the palette before first paint, including on direct PDF links.
+const colorMode = `try{document.documentElement.dataset.theme=localStorage.getItem('ft-theme') || (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch{}`;
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="vi">
+    <html lang="vi" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: colorMode }} />
+      </head>
       <body>
-        <nav className="app-nav" aria-label="Không gian làm việc">
-          <b>DACNTT</b>
-          <Link href="/">Hội thoại</Link>
-          <Link href="/documents">Tài liệu</Link>
-          <Suspense fallback={<Link href="/graph">Khám phá EF-EG</Link>}>
-            <GraphMenuLink />
-          </Suspense>
-        </nav>
+        <Navigation />
         {children}
       </body>
     </html>

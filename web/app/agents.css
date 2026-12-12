@@ -1,0 +1,113 @@
+.agent-icon {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 31%;
+  position: relative;
+  flex: none;
+  color: var(--accent);
+  background: var(--tint);
+  transition:
+    background 0.25s,
+    color 0.25s;
+}
+.agent-icon[data-agent="evidence"],
+.agent-icon[data-agent="verifier"] {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+}
+.agent-icon[data-agent="calculator"] {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 9%, var(--surface));
+}
+.agent-icon[data-agent="reasoning"] {
+  color: light-dark(#7c43bb, #d1a9ff);
+  background: light-dark(#f3edff, #382855);
+}
+.agent-icon i {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  border-radius: 50%;
+  display: grid;
+  place-content: center;
+  width: 17px;
+  height: 17px;
+  background: var(--success);
+  color: var(--surface);
+  border: 1.5px solid var(--surface);
+  animation: arrive 0.25s;
+}
+.agent-icon[data-phase="error"] i {
+  background: var(--danger);
+}
+.agent-icon[data-phase="transfer"] i {
+  background: var(--accent);
+}
+.agent-icon[data-phase="recovery"] i {
+  background: var(--warning);
+}
+.agent-icon .scanner {
+  opacity: 0;
+}
+.agent-icon:is([data-phase="active"], [data-phase="recovery"]) {
+  box-shadow:
+    0 0 0 3px var(--surface),
+    0 0 0 4px currentColor;
+  .orbit,
+  .symbols {
+    transform-origin: center;
+    animation: orbit 2.4s linear infinite;
+  }
+  .symbols {
+    animation: turn-symbols 1.8s var(--ease) infinite;
+  }
+  .scanner {
+    animation: scan 1.5s ease-in-out infinite;
+  }
+  .pulse-line,
+  .check-path {
+    stroke-dasharray: 13 4;
+    animation: trace 1.7s linear infinite;
+  }
+}
+.agent-icon[data-phase="success"] .check-path {
+  stroke-dasharray: 20;
+  animation: verified 0.45s var(--ease);
+}
+@keyframes orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes turn-symbols {
+  45%,
+  55% {
+    transform: rotate(90deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+@keyframes scan {
+  0%,
+  100% {
+    transform: translateY(-7px);
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  85% {
+    transform: translateY(7px);
+  }
+}
+@keyframes trace {
+  to {
+    stroke-dashoffset: -34;
+  }
+}
+@keyframes verified {
+  from {
+    stroke-dashoffset: 20;
+  }
+}

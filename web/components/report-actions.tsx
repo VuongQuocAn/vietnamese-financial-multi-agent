@@ -1,4 +1,5 @@
 "use client";
+import { MessagesSquare, Network } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/lib/api";
 export function ReportActions({
@@ -32,12 +33,24 @@ export function ReportActions({
     }
   }
   return (
-    <div className="form-actions">
-      <button disabled={busy} className="button" onClick={() => open("chat")}>
-        Hỏi về báo cáo này
+    <div className="report-actions">
+      <button
+        disabled={busy}
+        className="button"
+        title="Hỏi về báo cáo này"
+        onClick={() => open("chat")}
+      >
+        <MessagesSquare size={17} aria-hidden="true" />
+        <span className="action-label">Hỏi về báo cáo này</span>
       </button>
-      <button disabled={busy} className="button" onClick={() => open("graph")}>
-        EF-EG 3D
+      <button
+        disabled={busy}
+        className="button"
+        title="Khám phá EF-EG 3D"
+        onClick={() => open("graph")}
+      >
+        <Network size={17} aria-hidden="true" />
+        <span className="action-label">EF-EG 3D</span>
       </button>
       {busy && <span role="status">Đang mở chỉ mục…</span>}
       {error && <span role="alert">{error}</span>}

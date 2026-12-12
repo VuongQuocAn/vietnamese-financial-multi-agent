@@ -2,33 +2,45 @@
 
 ## Checkout làm việc duy nhất
 
-- Làm trực tiếp trên một checkout chính của nhánh `main`. Với DACNTT Web,
-  dùng checkout đã được Owner chọn có lịch sử chứa mốc ở `docs/web/PLAN.md`.
-  Với task nghiên cứu cũ giữ checkout chính đã chỉ định cho nghiên cứu.
+- Với Web, dùng checkout Owner đã chọn có mốc ở `docs/web/PLAN.md`.
+  Được mở feature branch tại đây khi thay đổi frontend lớn. Nghiên cứu
+  tiếp tục ở checkout chính trên main.
 - Không tự tạo Git worktree, clone hoặc checkout phụ.
 - Nếu xung đột hoặc local edits khiến không thể thao tác an toàn, dừng ở
   `BLOCKED` và báo Project Owner.
 - Không tự reset, stash, clean hoặc ghi đè thay đổi hiện có.
 
 Áp dụng toàn repository. Tài liệu tiếng Việt; identifiers/tên code bằng tiếng Anh.
-Python 3.11+, ưu tiên Modular Monolith. DACNTT là prototype nghiên cứu Multi-Agent
-thích ứng cho báo cáo tài chính, độc lập với LLM provider, chạy local single-user;
-không phải sản phẩm enterprise.
+Python 3.11+, ưu tiên Modular Monolith. DACNTT là hệ thống nghiên cứu hỏi đáp
+báo cáo tài chính đang phát triển thành sản phẩm web thực tế. Triển khai hiện
+tại chạy local cho một người dùng. Đây không phải giới hạn cho các Goal sau.
+Quy tắc Git, quyền hạn, bảo vệ dữ liệu và kiến trúc QA áp dụng cho cả hai phạm vi.
 
-## DACNTT Web
+## A · Web Product Development
 
-- Đọc `docs/web/PLAN.md` và checkpoint WEB-XX được giao. Mở `DECISIONS.md` khi
-  đụng ranh giới kỹ thuật. Registry trong planning tiếp tục theo dõi nghiên cứu.
-  Kiểm tra root, worktree, branch, HEAD, status và diff trước khi sửa.
-- Giữ Hybrid H mặc định Web/API, không chuyển sang A khi H BLOCKED. CLI và
-  benchmark cũ dùng A. QA V2 ở nhánh nghiên cứu. Giữ nguyên dữ liệu và script riêng.
-- Chọn skill theo việc. Dùng `dacntt-project-context` khi resume,
-  `dacntt-workspace-manager` khi có nhiều checkout. Tự triển khai, kiểm thử và
-  tự review trong Goal được giao. Khi được phép phân công, tách phạm vi ghi
-  và ưu tiên reviewer độc lập. Agent chính tích hợp và xác minh.
-- Dùng `dacntt-checkpoint` sau mốc quan trọng, `dacntt-release-check` khi bàn giao.
-  Ghi riêng local, commit, push và CI. Không tự mở Goal mới hay mở rộng quyền.
-  Riêng WEB-00, Owner cho phép tự kết luận DONE theo bằng chứng.
+- Đọc `docs/web/PLAN.md` (roadmap), `WEB-XX.md` (checkpoint của Goal) và
+  `DECISIONS.md` (quyết định) trong cùng thư mục. Goal thuần web không cần
+  sửa registry nghiên cứu. Đối chiếu checkout, branch, HEAD, diff và status.
+- Hybrid H mặc định Web/API. H BLOCKED không chuyển sang A. A mặc định
+  CLI và benchmark cũ. QA V2 ở nhánh nghiên cứu. Giữ hợp đồng SSE, nguồn,
+  quyền phát hành đáp án và các ranh giới ARCH-GUARD khi sửa giao diện.
+- Khi Owner giao Goal tự chủ, chủ động chọn giải pháp, triển khai, kiểm thử,
+  review, sửa lỗi và kết luận DONE khi đủ bằng chứng. Không tự bắt đầu Goal
+  tiếp, push, merge, chi phí, xóa dữ liệu hay triển khai production ngoài quyền.
+- Chọn skill theo việc. Dùng dacntt-project-context khi resume, workspace-manager
+  khi có nhiều checkout, checkpoint sau mỗi mốc và release-check khi bàn giao.
+  UI dùng frontend-design hoặc ui-ux-pro-max, React dùng hướng dẫn Vercel,
+  lỗi dùng systematic-debugging và test liên quan. Khi được phép, chia việc
+  độc lập theo file, ưu tiên reviewer riêng. Agent chính xác minh và tích hợp.
+- UI cần kiểm desktop, tablet, mobile, bàn phím, focus, accessibility,
+  sáng/tối, motion và reduced motion, hiệu năng. Dùng webapp-testing,
+  xem trực tiếp ảnh render, so sánh trước/sau khi phù hợp. Kiểm typecheck,
+  lint và build theo diff. Phân biệt mock, replay, HTTP, local, push và CI.
+
+## B · Research / Benchmark / QA
+
+Các quy trình planning, nghiệm thu Tech Lead, giới hạn vòng thử và ưu tiên
+nghiên cứu dưới đây áp dụng cho task nghiên cứu, benchmark hoặc sửa QA.
 
 ## Research-First, Minimal Engineering, Low Codex Quota
 
@@ -165,8 +177,3 @@ bằng chứng hệ thống đạt chất lượng tài chính.
 - Không tạo nhiều vòng review/checkpoint hình thức; không gọi code không chạy được
   là checkpoint ổn định. Báo cáo ngắn, kết thúc khi đạt criteria REVIEW; không tự
   nghiệm thu DONE hoặc bắt đầu task khác.
-
-## Frontend
-
-Desktop-first 1366–1920px; mobile responsive tối thiểu. Không yêu cầu pixel-perfect,
-ảnh nhiều breakpoint hoặc visual regression trừ khi task có mục tiêu UI cụ thể.

@@ -7,6 +7,7 @@ import {
   FileText,
   Layers3,
   Table2,
+  Search,
 } from "lucide-react";
 import { tableName } from "./graph-scene";
 
@@ -63,15 +64,22 @@ export function ReportOutline({
       .replace(/[đĐ]/g, "d")
       .toLowerCase()
       .trim();
+  const query = fold(search);
   const visible = directory.entries.filter(
     (e) =>
-      e.section === section &&
-      fold([entryLabel(e), e.excerpt, "Trang " + e.page].join(" ")).includes(
-        fold(search),
-      ),
+      (!section || e.section === section) &&
+      (!query ||
+        fold(
+          [
+            sectionLabel(e.section),
+            entryLabel(e),
+            e.excerpt,
+            "Trang " + e.page,
+          ].join(" "),
+        ).includes(query)),
   );
   return (
-    <div className="atlas">
+    <div className={section ? "atlas atlas-section" : "atlas"}>
       <section className="atlas-map">
         <div className="atlas-kicker">
           <Layers3 size={16} /> Toàn báo cáo
@@ -87,6 +95,13 @@ export function ReportOutline({
             const items = directory.entries.filter((e) => e.section === s);
             const tables = items.filter((e) => e.kind === "table").length;
             const name = sectionLabel(s);
+            const pages = pageList(items);
+            const isPage = s === "Trang " + pages;
+            const title = isPage
+              ? items.find((e) => e.title)?.title ||
+                items[0].excerpt ||
+                entryLabel(items[0])
+              : name.split(" · ").slice(1).join(" · ") || name;
             return (
               <Link
                 className="atlas-card"
@@ -110,12 +125,8 @@ export function ReportOutline({
                     />
                   ))}
                 </span>
-                <strong>
-                  {name.includes(" · ")
-                    ? name.split(" · ").slice(1).join(" · ")
-                    : name}
-                </strong>
-                <small>Trang {pageList(items)}</small>
+                <strong title={title}>{title}</strong>
+                {!isPage && <small>Trang {pages}</small>}
                 <footer>
                   <Table2 size={13} />
                   {tables} bảng <FileText size={13} />
@@ -131,23 +142,33 @@ export function ReportOutline({
           <BookOpen size={19} />
           <h2>{section ? sectionLabel(section) : "Mục lục báo cáo"}</h2>
         </header>
-        {section && (
+        <label className="atlas-search">
+          <Search size={17} />
           <input
-            className="atlas-search"
             type="search"
-            aria-label="Tìm trong phần"
-            placeholder="Tìm tiêu đề, nội dung hoặc trang…"
+            aria-label={section ? "Tìm trong phần" : "Tìm trong báo cáo"}
+            placeholder="Tìm nội dung, trang…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+        </label>
+        {query && (
+          <p role="status">
+            {visible.length
+              ? visible.length + " mục phù hợp"
+              : "Không có mục phù hợp."}
+          </p>
         )}
-        {section && !visible.length && <p>Không có mục phù hợp.</p>}
-        {section ? (
+        {section || query ? (
           [...new Set(visible.map((e) => e.page))].map((page) => {
             const pageEntries = visible.filter((e) => e.page === page);
             function list(items: Entry[]) {
               return items.map((e) => (
-                <Link key={e.node} href={href(section, e.node)} scroll={false}>
+                <Link
+                  key={e.node}
+                  href={href(e.section, e.node)}
+                  scroll={false}
+                >
                   {e.kind === "table" ? (
                     <Table2 size={16} />
                   ) : (
@@ -168,7 +189,7 @@ export function ReportOutline({
               texts = pageEntries.filter((e) => e.kind === "text");
             return (
               <section key={page}>
-                <h3>Trang {page}</h3>
+                {section !== "Trang " + page && <h3>Trang {page}</h3>}
                 {list(tables)}
                 {tables.length > 0 && texts.length > 0 ? (
                   <details>
@@ -183,13 +204,18 @@ export function ReportOutline({
           })
         ) : (
           <>
-            <p>Mở theo trang</p>
+            <p>Mở từng phần để chọn trang</p>
             {sections.map((s) => {
               const entries = directory.entries.filter((e) => e.section === s);
               return (
                 <details className="atlas-pages-index" key={s}>
                   <summary>
-                    {sectionLabel(s)} <small>Trang {pageList(entries)}</small>
+                    {sectionLabel(s)}
+                    <small>
+                      {s === "Trang " + pageList(entries)
+                        ? entries.length + " mục"
+                        : "Trang " + pageList(entries)}
+                    </small>
                   </summary>
                   {[...new Set(entries.map((e) => e.page))].map((page) => {
                     const pageEntries = entries.filter((e) => e.page === page);

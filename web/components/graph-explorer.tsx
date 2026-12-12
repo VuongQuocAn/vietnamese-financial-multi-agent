@@ -116,7 +116,9 @@ function SourceRow({
 }
 export default function GraphExplorer() {
   const params = useSearchParams();
-  const key = ["run", "document", "attempt", "filing"].map(k => params.get(k)).join("|");
+  const key = ["run", "document", "attempt", "filing"]
+    .map((k) => params.get(k))
+    .join("|");
   return <ReportGraph key={key} />;
 }
 
@@ -142,7 +144,10 @@ function ReportGraph() {
   const [graph, setGraph] = useState<GraphData>();
   const [directory, setDirectory] = useState<Directory>();
   const [reportError, setError] = useState("");
-  const [regionError, setRegionError] = useState<{key: string; message: string}>();
+  const [regionError, setRegionError] = useState<{
+    key: string;
+    message: string;
+  }>();
   const visited = useRef(new Map<string, GraphData>());
   const [loadedKey, setLoadedKey] = useState("");
   const citation = params.get("citation");
@@ -172,9 +177,19 @@ function ReportGraph() {
   const outlineHref = (group: string, node?: string) =>
     address(node ? "region" : "section", group, node);
   useEffect(() => {
+    let alive = true;
     api<typeof reports>("/graph/reports")
-      .then(setReports)
-      .catch((e) => setError(e.message));
+      .then((rows) => {
+        if (!alive) return;
+        setReports(rows);
+        if (!rows.length) setError("Chưa có báo cáo để khám phá.");
+      })
+      .catch((e) => {
+        if (alive) setError(e.message);
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
   useEffect(() => {
     let alive = true;
@@ -200,10 +215,14 @@ function ReportGraph() {
   }, [doc, run]);
   // A menu link from a chat/PDF may carry only the run or document reference.
   // Resolve its pinned filing before requesting a directory.
-  const resolved = runData?.result?.citations?.find(c => c.report?.document === doc)?.report ||
-    runData?.result?.report || reports.find(r => doc && r.document === doc && r.attempt === attempt);
+  const resolved =
+    runData?.result?.citations?.find((c) => c.report?.document === doc)
+      ?.report ||
+    runData?.result?.report ||
+    reports.find((r) => doc && r.document === doc && r.attempt === attempt);
   const alias = resolved?.filing || runData?.result?.citations?.[0]?.filing;
-  const unresolved = doc && !filing && reports.length > 0 && (!run || runData) && !alias;
+  const unresolved =
+    doc && !filing && reports.length > 0 && (!run || runData) && !alias;
   useEffect(() => {
     if (filing || !reports.length || (run && !runData) || unresolved) return;
     const q = new URLSearchParams({
@@ -217,7 +236,17 @@ function ReportGraph() {
     if (run) q.set("run", run);
     if (session) q.set("session", session);
     router.replace("/graph?" + q, { scroll: false });
-  }, [filing, reports, run, runData, session, router, unresolved, resolved, alias]);
+  }, [
+    filing,
+    reports,
+    run,
+    runData,
+    session,
+    router,
+    unresolved,
+    resolved,
+    alias,
+  ]);
   const base = new URLSearchParams({ filing });
   if (doc && attempt) {
     base.set("document", doc);
@@ -261,14 +290,19 @@ function ReportGraph() {
         }
       })
       .catch((e) => {
-        if (alive) setRegionError({key: queryKey, message: e.message});
+        if (alive) setRegionError({ key: queryKey, message: e.message });
       });
     return () => {
       alive = false;
     };
   }, [filing, queryKey, scope]);
-  const error = reportError || (unresolved ? "Chưa xác định được báo cáo của phiên tài liệu này." :
-    scope === "region" && regionError?.key === queryKey ? regionError.message : "");
+  const error =
+    reportError ||
+    (unresolved
+      ? "Chưa xác định được báo cáo của phiên tài liệu này."
+      : scope === "region" && regionError?.key === queryKey
+        ? regionError.message
+        : "");
   const loading = scope === "region" && loadedKey !== queryKey && !error;
   const selected = wanted || graph?.selected || "";
   const n =
@@ -300,10 +334,10 @@ function ReportGraph() {
       (doc ? "Báo cáo đính kèm" : filing),
   );
   const back = session
-    ? "/?" + new URLSearchParams({ session, ...(run ? { run } : {}) })
+    ? "/chat?" + new URLSearchParams({ session, ...(run ? { run } : {}) })
     : doc
       ? "/evidence/" + doc + "?attempt=" + attempt
-      : "/";
+      : "/chat";
   const pdfParams = new URLSearchParams({
     ...(attempt ? { attempt } : {}),
     ...(session ? { session } : {}),
@@ -386,8 +420,11 @@ function ReportGraph() {
         </div>
       </header>
       {error && (
-        <p role="alert" className="error-banner">
+        <p role="alert" className="net-error">
           {error}
+          <button type="button" onClick={() => window.location.reload()}>
+            Tải lại
+          </button>
         </p>
       )}
       <nav className="report-path" aria-label="Vị trí trong báo cáo">
@@ -403,7 +440,9 @@ function ReportGraph() {
                 {sectionLabel(group)}
               </Link>
             )}
-            {scope === "region" && d?.page && <span>Trang {d.page}</span>}
+            {scope === "region" && d?.page && group !== "Trang " + d.page && (
+              <span>Trang {d.page}</span>
+            )}
           </>
         )}
         {scope !== "report" && directory && (
@@ -433,25 +472,29 @@ function ReportGraph() {
             href={outlineHref}
           />
         ) : (
-          <p className="net-wait">
+          <p className="net-wait" role="status">
             {error ? "Chưa mở được mục lục." : "Đang đọc mục lục…"}
           </p>
         )
       ) : (
         <div className="net-layout">
-          {graph && graph.filing === filing ? (
+          {graph && graph.filing === filing && loadedKey === queryKey && n ? (
             <GraphScene
               key={graph.filing + (doc || "") + (attempt || "")}
               graph={graph}
-              selected={n ? selected : ""}
+              selected={selected}
               onSelect={(node) => select(node.node_id)}
               fromCitation={
                 citation !== null && !!run && graph.link_level !== "document"
               }
             />
           ) : (
-            <p className="net-wait">
-              {error ? "Chưa mở được đồ thị." : "Đang đọc đồ thị nguồn…"}
+            <p className="net-wait" role="status">
+              {error
+                ? "Chưa mở được đồ thị."
+                : loading
+                  ? "Đang đọc đồ thị nguồn…"
+                  : "Không tìm thấy nút trong vùng này."}
             </p>
           )}
           <aside
@@ -465,7 +508,7 @@ function ReportGraph() {
             </div>
             {n && d && (
               <>
-                <div className="net-source-head">
+                <div className="net-source-head" aria-live="polite">
                   <span className="net-kind">
                     {styles[n.kind].symbol} {styles[n.kind].name}
                   </span>

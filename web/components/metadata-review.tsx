@@ -3,6 +3,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
+  ArrowLeft,
+  BookOpen,
+  ExternalLink,
+  FileCheck2,
+  RotateCw,
+} from "lucide-react";
+import {
   active,
   api,
   displayValue,
@@ -29,7 +36,13 @@ const stopLabels: Record<string, string> = {
   interrupted: "Đã gián đoạn",
 };
 
-export function MetadataReview({ id }: { id: string }) {
+export function MetadataReview({
+  id,
+  session,
+}: {
+  id: string;
+  session?: string;
+}) {
   const [doc, setDoc] = useState<Document | null>(null);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -88,13 +101,32 @@ export function MetadataReview({ id }: { id: string }) {
     }
   }
 
+  const progress = doc?.job?.progress;
+  const current =
+    doc?.job?.operation === "preflight"
+      ? progress?.preflight
+      : doc?.job?.phase === "discovery"
+        ? progress?.discovery
+        : progress?.extraction;
+  const total =
+    current &&
+    ("selected_pages" in current
+      ? current.selected_pages
+      : current.total_pages);
+
   return (
     <div className="page metadata-page">
-      <Link href="/documents" className="text-link">
-        ← Danh sách tài liệu
+      <Link
+        href={
+          session
+            ? `/documents?session=${encodeURIComponent(session)}`
+            : "/documents"
+        }
+        className="text-link"
+      >
+        <ArrowLeft size={16} aria-hidden="true" /> Danh sách tài liệu
       </Link>
       <div className="page-heading">
-        <p className="eyebrow">Thông tin tài liệu</p>
         <h1>Thông tin tài liệu</h1>
         {doc && (
           <p className="page-description document-filename">
@@ -120,12 +152,21 @@ export function MetadataReview({ id }: { id: string }) {
             aria-label="Trạng thái nhận diện"
           >
             <strong role="status">{stateLabels[doc.state] ?? doc.state}</strong>
-            {active(doc) && doc.job?.operation !== "extract" && (
-              <p>
-                Đã phân tích {doc.job?.progress.preflight?.completed_pages ?? 0}
-                /{doc.page_count} trang.
-              </p>
+            {active(doc) && current && total != null && total > 0 && (
+              <progress
+                aria-label="Tiến độ giai đoạn hiện tại"
+                value={current.completed_pages}
+                max={total}
+              />
             )}
+            {active(doc) &&
+              doc.job?.operation === "preflight" &&
+              progress?.preflight && (
+                <p>
+                  Đã phân tích {progress.preflight.completed_pages}/
+                  {progress.preflight.total_pages} trang.
+                </p>
+              )}
             {doc.extraction_warnings?.map((w) => (
               <p key={w.page} className="error-message">
                 <Link href={`/evidence/${id}?page=${w.page}`}>
@@ -170,7 +211,11 @@ export function MetadataReview({ id }: { id: string }) {
                     {doc.job.summary.statement_pages.B02} trang · B03:{" "}
                     {doc.job.summary.statement_pages.B03} trang · B09:{" "}
                     {doc.job.summary.statement_pages.B09} trang (chỉ danh mục).{" "}
-                    {doc.job.summary.evidence_items} mục có nguồn{doc.job.summary.usable_items !== undefined ? `, ${doc.job.summary.usable_items} mục dùng được` : ""}.
+                    {doc.job.summary.evidence_items} mục có nguồn
+                    {doc.job.summary.usable_items !== undefined
+                      ? `, ${doc.job.summary.usable_items} mục dùng được`
+                      : ""}
+                    .
                   </p>
                 )}
                 {doc.job.error && (
@@ -183,11 +228,14 @@ export function MetadataReview({ id }: { id: string }) {
                 {!!doc.job.page_errors?.length && (
                   <p>
                     Trang cần thử lại:{" "}
-                    {doc.job.page_errors.map((e) => `trang ${e.pdf_page} (${e.code})`).join(", ")}.
+                    {doc.job.page_errors
+                      .map((e) => `trang ${e.pdf_page} (${e.code})`)
+                      .join(", ")}
+                    .
                   </p>
                 )}
                 <p className="muted">
-                  Số liệu trích xuất chưa được xác minh; cần đối chiếu PDF gốc.
+                  Hãy đối chiếu các số liệu chưa xác minh với PDF gốc.
                 </p>
               </div>
             )}
@@ -219,13 +267,13 @@ export function MetadataReview({ id }: { id: string }) {
             )}
             {doc.state === "failed" && doc.job?.operation !== "extract" && (
               <p>
-                Không hoàn tất được nhận diện. PDF đã được giữ lại; bạn có thể
-                thử lại hoặc điền thông tin.
+                Không hoàn tất được nhận diện. PDF vẫn được lưu. Bạn có thể thử
+                lại hoặc điền thông tin.
               </p>
             )}
             <div className="form-actions">
               <Link className="button" href={`/evidence/${id}`}>
-                Xem PDF
+                <BookOpen size={16} aria-hidden="true" /> Xem PDF
               </Link>
               <a
                 className="button"
@@ -233,7 +281,7 @@ export function MetadataReview({ id }: { id: string }) {
                 target="_blank"
                 rel="noreferrer"
               >
-                Mở PDF gốc
+                <ExternalLink size={16} aria-hidden="true" /> Mở PDF gốc
               </a>
               {!active(doc) && doc.metadata.accepted && (
                 <button
@@ -252,10 +300,11 @@ export function MetadataReview({ id }: { id: string }) {
               )}
               {!active(doc) && (
                 <button
-                  className={`button ${doc.state !== "ready" ? "primary" : ""}`}
+                  className="button"
                   disabled={retrying}
                   onClick={() => retry()}
                 >
+                  <RotateCw size={15} aria-hidden="true" />
                   {retrying ? "Đang gửi yêu cầu…" : "Thử nhận diện lại"}
                 </button>
               )}
@@ -268,8 +317,8 @@ export function MetadataReview({ id }: { id: string }) {
             >
               <h2 id="suggestions-title">Hệ thống đề xuất</h2>
               <p className="muted">
-                Kết quả nhận diện có nguồn trang để đối chiếu; không phải xác
-                minh tuyệt đối.
+                Đối chiếu từng đề xuất với trang PDF được dẫn trước khi xác
+                nhận.
               </p>
               {(Object.keys(fieldLabels) as (keyof MetadataValues)[]).map(
                 (key) => {
@@ -303,8 +352,8 @@ export function MetadataReview({ id }: { id: string }) {
                       )}
                       {suggestion.status === "uncertain" && (
                         <p className="error-message">
-                          Có nội dung chưa rõ hoặc candidates mâu thuẫn; hãy đối
-                          chiếu PDF.
+                          Thông tin chưa rõ hoặc có nhiều kết quả khác nhau. Hãy
+                          đối chiếu PDF.
                         </p>
                       )}
                       {suggestion.issues.length > 0 && (
@@ -345,12 +394,11 @@ export function MetadataReview({ id }: { id: string }) {
                     : doc.metadata.acceptance_origin === "user"
                       ? "Thông tin do người dùng cập nhật"
                       : "Chưa đủ thông tin cốt lõi"}{" "}
-                · Revision {doc.metadata_revision}
+                · Phiên bản {doc.metadata_revision}
               </p>
               {doc.state === "ready" && (
                 <p className="notice">
-                  Tài liệu sẵn sàng cho bước xử lý tài chính; chưa có kết quả
-                  trích xuất.
+                  Tài liệu sẵn sàng để phân tích. Chưa có kết quả trích xuất.
                 </p>
               )}
               {!active(doc) && (
@@ -359,6 +407,7 @@ export function MetadataReview({ id }: { id: string }) {
                   aria-expanded={editing}
                   onClick={() => setEditing(!editing)}
                 >
+                  <FileCheck2 size={16} aria-hidden="true" />
                   {editing ? "Đóng chỉnh sửa" : "Chỉnh sửa thông tin"}
                 </button>
               )}
@@ -443,6 +492,7 @@ export function MetadataForm({
         <label>
           Tên công ty
           <input
+            name="company_name"
             required
             maxLength={500}
             value={values.company_name ?? ""}
@@ -452,6 +502,7 @@ export function MetadataForm({
         <label>
           Năm báo cáo
           <input
+            name="reporting_year"
             required
             type="number"
             min={1}
@@ -469,6 +520,8 @@ export function MetadataForm({
         <label>
           Mã chứng khoán (không bắt buộc)
           <input
+            name="stock_ticker"
+            spellCheck={false}
             maxLength={40}
             value={values.stock_ticker ?? ""}
             onChange={(e) => update("stock_ticker", e.target.value || null)}
@@ -477,6 +530,7 @@ export function MetadataForm({
         <label>
           Kỳ báo cáo
           <input
+            name="reporting_period"
             maxLength={500}
             value={values.reporting_period?.value ?? ""}
             onChange={(e) =>
@@ -492,6 +546,7 @@ export function MetadataForm({
         <label>
           Loại kỳ
           <select
+            name="period_type"
             value={periodType}
             onChange={(e) => {
               const type = e.target.value as Period["type"];
@@ -514,6 +569,7 @@ export function MetadataForm({
         <label>
           Phạm vi báo cáo
           <select
+            name="reporting_scope"
             value={values.reporting_scope ?? ""}
             onChange={(e) =>
               update(
@@ -528,7 +584,7 @@ export function MetadataForm({
           </select>
         </label>
         <p className="muted">
-          Revision {doc.metadata_revision} ·{" "}
+          Phiên bản {doc.metadata_revision} ·{" "}
           {doc.metadata.confirmed
             ? "Đã xác nhận bởi người dùng"
             : "Chưa xác nhận"}

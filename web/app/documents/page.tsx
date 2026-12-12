@@ -1,20 +1,25 @@
 import { DocumentList } from "@/components/document-list";
 import { UploadDropzone } from "@/components/upload-dropzone";
 
-export default function DocumentsPage() {
+export default async function DocumentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ session?: string | string[] }>;
+}) {
+  const { session } = await searchParams;
   return (
-    <div className="page">
-      <div className="page-heading heading-with-action">
-        <div>
-          <p className="eyebrow">Không gian làm việc</p>
-          <h1>Tài liệu</h1>
-          <p className="page-description">
-            Quản lý báo cáo tài chính và theo dõi trạng thái xử lý.
-          </p>
-        </div>
-      </div>
+    <div className="page library-page">
+      <header className="page-heading">
+        <h1>Thư viện tài liệu</h1>
+        <p className="page-description">
+          Chọn một hoặc nhiều báo cáo để hỏi đáp, hoặc mở PDF để đối chiếu số
+          liệu.
+        </p>
+      </header>
       <UploadDropzone />
-      <DocumentList />
+      <DocumentList
+        session={typeof session === "string" ? session : undefined}
+      />
     </div>
   );
 }

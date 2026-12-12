@@ -9,7 +9,16 @@ export default function GraphMenuLink() {
     const value = current.get(key);
     if (value) query.set(key, value);
   }
-  const document = usePathname().match(/^\/evidence\/([^/]+)$/)?.[1];
+  const path = usePathname();
+  const document = path.match(/^\/evidence\/([^/]+)$/)?.[1];
   if (document && current.has("attempt")) query.set("document", document);
-  return <Link href={"/graph?" + query}>Khám phá EF-EG</Link>;
+  return (
+    <Link
+      prefetch={false}
+      aria-current={path === "/graph" ? "page" : undefined}
+      href={"/graph?" + query}
+    >
+      Đồ thị EF-EG
+    </Link>
+  );
 }

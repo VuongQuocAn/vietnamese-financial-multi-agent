@@ -100,6 +100,7 @@ export type Run = {
   result: Result | null;
 };
 export type Session = {
+  created?: number;
   reports?: ReportPin[];
   model?: string;
   id: string;
