@@ -8,7 +8,7 @@ Bản bàn giao ngày 13/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 
 **GITHUB-SYNC-02 · FinTrace trên main** tập hợp bốn Goal đã hoàn tất. Đọc [hướng dẫn chạy](../../README.md), [quyết định](DECISIONS.md), [checkpoint WEB-03](WEB-03.md) và [kiểm kê skill](skills-manifest.json). Khi tiếp quản, so SHA của `origin/main` với lần chạy [CI trên main](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/actions/workflows/ci.yml?query=branch%3Amain). Trạng thái CI gắn với từng commit.
 
-**Đã hoàn thành [WEB-04](WEB-04.md)** cho quy trình xử lý tài liệu cục bộ. WEB-05 chưa bắt đầu.
+**Đã hoàn thành [WEB-04A](WEB-04A.md)** sau [WEB-04](WEB-04.md). Mục tiêu là đồ án tốt nghiệp và portfolio cá nhân để nhà tuyển dụng và giảng viên trải nghiệm FinTrace. Giữ quy mô demo, không mở rộng thành SaaS thương mại.
 
 | ID | Phạm vi | Trạng thái | Phụ thuộc |
 |---|---|---|---|
@@ -18,7 +18,9 @@ Bản bàn giao ngày 13/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 | [WEB-03](WEB-03.md) · `fc82907` | EF-EG dạng đám mây neuron | DONE | WEB-01, sự kiện và liên kết nguồn của WEB-02 |
 | GITHUB-SYNC-02 | Tích hợp FinTrace vào main, README, ảnh demo và CI | DONE | WEB-00 đến WEB-03 |
 | WEB-04 | Trích xuất PDF và OCR Luna song song | DONE | GITHUB-SYNC-02 |
-| WEB-05 | Tài khoản, dữ liệu nhiều người dùng và triển khai | TODO | Kiểm tích hợp các luồng đã chọn để phát hành |
+| WEB-04A | Sửa độ chính xác của trích dẫn | DONE | WEB-04 |
+| WEB-05 | Account & Personal Workspace | TODO | WEB-04A |
+| WEB-06 | Free Public Demo Deployment | TODO | WEB-05 |
 
 Lịch trên là kế hoạch. Chỉ thực thi Goal đang được giao. Tài liệu này không cấp quyền chi tiền, push, merge hoặc mở dịch vụ ra Internet.
 
@@ -83,11 +85,17 @@ Kiểm kê, chọn và kiểm thử skill, khôi phục ngữ cảnh độc lậ
 - Xử lý song song từng trang với giới hạn RPM, TPM, ngân sách, retry và checkpoint. Tự tạo bằng chứng, EF-EG, chỉ mục truy xuất và cập nhật Neural Cloud. Chỉ xác nhận metadata khi thiếu căn cứ. Theo dõi từ hội thoại và thư viện, đánh dấu nguồn theo mức định vị xác minh được.
 - Đo thời gian đến khi hỏi được, so mức 1, 4, 8, 12 khi phù hợp. Đánh giá BBS 2025 theo vị trí 163 ô số, 7 dấu gạch, ghi chú và thuyết minh riêng. Trần API 1 USD gồm cả chi phí chưa xác nhận. Xem [checkpoint](WEB-04.md).
 
-### WEB-05 · Triển khai nhiều người dùng
+### WEB-04A · Trích dẫn số liệu
 
-- Thiết kế đăng nhập, chế độ khách giới hạn, quyền sở hữu theo tài khoản và cách ly session, PDF, graph, cache, SSE, lịch sử và ngân sách. Không công khai bản local dùng chung dữ liệu.
-- Đánh giá PostgreSQL, lưu trữ file, hàng đợi bền vững, worker, giới hạn đồng thời và chi phí. Đo RAM, CPU, dung lượng và thời gian khởi động LocalE5/index trước khi chọn hosting.
-- Kiểm thử hai tài khoản và khách, giới hạn chi phí, restart, backup/restore, tải đồng thời, HTTPS, monitoring và rollback. Chạy staging trước. Chỉ triển khai công khai khi được Owner cho phép.
+Đối chiếu chỉ tiêu, kỳ, đơn vị và giá trị với đúng nguồn đã cấp trước khi xác minh. Bảo toàn từng ý, proof và hai phiên upload. Xem [checkpoint](WEB-04A.md).
+
+### WEB-05 · Account & Personal Workspace
+
+Tài khoản và không gian làm việc cá nhân. Tách hội thoại, PDF, lịch sử và dữ liệu từng người. Thiết kế chế độ khách phù hợp với buổi demo. Chưa triển khai.
+
+### WEB-06 · Free Public Demo Deployment
+
+Đánh giá giới hạn tài nguyên và chi phí của phương án demo công khai miễn phí. Kiểm tra quyền truy cập dữ liệu, giới hạn sử dụng, khởi động và phục hồi. Chỉ công khai khi Owner cho phép. Chưa triển khai.
 
 ## 5. Bàn giao cuối mỗi Goal
 

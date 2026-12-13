@@ -21,6 +21,26 @@ from ..tools.eo_v2_evidence import (
     source_ids,
 )
 
+
+def money_values(text):
+    """Explicit VND amounts only. Preserve accounting negatives and display multipliers."""
+    text = text.replace("**", "")
+    text = re.sub(r"([-−])\s+(?=\d)", r"\1", text)
+    text = re.sub(r"(?<=\d)[ \u00a0\u202f](?=\d{3}\b)", "", text)
+    result = []
+    for m in re.finditer(
+        rf"(\()?({NUMBER.pattern})(\))?\s*(nghìn|ngàn|triệu|tỷ)?\s*(?:đồng|vnđ|vnd)\b(?!\s*/)(\))?",
+        text,
+        re.I,
+    ):
+        factor = {"nghìn": 1000, "ngàn": 1000, "triệu": 10**6, "tỷ": 10**9}.get(
+            (m[4] or "").lower(), 1
+        )
+        value = number(m[2]) * factor
+        result.append(-abs(value) if m[1] and (m[3] or m[5]) else value)
+    return result
+
+
 MODEL = "gpt-4o-mini"
 CONTEXT_CHARS = 36_000
 
@@ -1688,6 +1708,98 @@ class EvidenceObligationAgent:
                 unresolved.append(ref)
         return list(sources.values()), unresolved
 
+    def direct_sources(self, claim, sources):
+        """Bind a scalar monetary assertion before verification, never infer a row by value."""
+        amounts = money_values(claim["answer"])
+        if not amounts or not sources:
+            return sources
+        eo = self.obligations[claim["eo"]]
+        filings = {f for req in eo.get("requirements", []) for f in req.get("filings", [])}
+        if filings and any(s["citation"]["filing"] not in filings for s in sources):
+            raise ValueError("Nguồn khác báo cáo đã chọn.")
+        answer = " " + normalize_search(claim["answer"]) + " "
+        labels = {
+            label
+            for need in eo.get("needs", [])
+            if (label := self.indicator_key(need)) and f" {label} " in answer
+        }
+        years = set(re.findall(r"\b(?:19|20)\d{2}\b(?![.,]\d)", claim["answer"]))
+        # A heading can provide context but cannot stand in for a direct observation.
+        passages = [
+            s["citation"]["source_value"]
+            for s in sources
+            if s["citation"]["pointer"].endswith("/text")
+        ]
+        if len(passages) == len(sources):
+            supported = set()
+            for passage in passages:
+                if len(amounts) == 1:
+                    body = " " + normalize_search(passage) + " "
+                    if labels and not any(f" {label} " in body for label in labels):
+                        continue
+                    if len(years) == 1 and not years.intersection(
+                        re.findall(r"\b\d{4}\b", passage)
+                    ):
+                        continue
+                supported.update(money_values(passage))
+            if supported.issuperset(amounts):
+                return sources
+            if len(amounts) != 1:
+                raise ValueError("Đoạn trích chưa chứng minh đủ các giá trị.")
+        if len(amounts) != 1:
+            return sources
+        direct = [s for s in sources if not s["citation"]["pointer"].endswith("/text")]
+        if len(direct) > 1 or (not direct and len(sources) > 1):
+            if not direct:
+                raise ValueError("Thiếu nguồn trực tiếp cho số tiền.")
+            return sources
+        src = (direct or sources)[0]
+        cite = src["citation"]
+        # Only recover using a label shared by planning and reasoning and a printed
+        # column in the assertion. Establish uniqueness before inspecting any value.
+        if labels and len(years) == 1 and self.route == "SH":
+            matches = {}
+            for key, op in self.workspace.operand_choices(self.visible).items():
+                header = normalize_search(op["column"])
+                if (
+                    op["filing"] == cite["filing"]
+                    and self.indicator_key(op["label"]) in labels
+                    and header
+                    and f" {header} " in answer
+                    and self.period_matches(next(iter(years)), op["column"], op["period"])
+                ):
+                    matches[(op["page"], op["pointer"])] = key
+            if len(matches) == 1:
+                src = self.source(next(iter(matches.values())))
+                if citation_key(src["citation"])[:2] != citation_key(cite)[:2]:
+                    raise ValueError("Khác tài liệu hoặc phiên nguồn.")
+        op = src.get("operand")
+        if not op:
+            if src["citation"]["pointer"].endswith("/text") or "operand_issue" in src:
+                raise ValueError("Thiếu ô hoặc đoạn văn chứng minh số tiền.")
+            return sources  # Complete table/row evidence is checked by the existing verifier.
+        if labels and self.indicator_key(op["label"]) not in labels:
+            raise ValueError("Nguồn không khớp chỉ tiêu.")
+        if len(years) == 1 and not self.period_matches(
+            next(iter(years)), op["column"], op["period"]
+        ):
+            raise ValueError("Nguồn không khớp kỳ.")
+        if normalize_search(op["unit"]) not in {"vnd", "dong"} or (
+            Decimal(op["value"]) * Decimal(op["scale"]) != amounts[0]
+        ):
+            raise ValueError("Giá trị, dấu hoặc đơn vị không khớp ô nguồn.")
+        if citation_key(src["citation"]) != citation_key(cite):
+            self.events.append(
+                dict(
+                    event="citation_bound",
+                    eo=claim["eo"],
+                    original=cite["id"],
+                    source=src["citation"]["id"],
+                )
+            )
+            return [src]
+        return sources
+
     def check_claim(self, claim):
         item = dict(claim=claim, answer="", citations=[], proof=None, issue="", sources=[])
         kind = claim["kind"]
@@ -1782,6 +1894,8 @@ class EvidenceObligationAgent:
             else:
                 if self.route == "MH" and kind == "answer":
                     sources, unresolved = self.mh_sources(claim["sources"])
+                    if not unresolved:
+                        sources = self.direct_sources(claim, sources)
                     item.update(
                         answer=claim["answer"].strip(),
                         sources=sources,
@@ -1798,6 +1912,9 @@ class EvidenceObligationAgent:
                     raise ValueError("Thiếu nguồn hoặc trường tính toán không phù hợp.")
                 refs = list(dict.fromkeys(claim["sources"]))
                 sources = [self.source(key) for key in refs]
+                if kind == "answer":
+                    sources = self.direct_sources(claim, sources)
+                    item["claim"] = dict(claim, sources=[s["citation"]["id"] for s in sources])
                 item["sources"] = sources
                 item["citations"] = list(
                     {citation_key(s["citation"]): s["citation"] for s in sources}.values()
@@ -2517,6 +2634,15 @@ class EvidenceObligationAgent:
         )
         return {} if accepted else {key: dict(reason=reason, actions=actions, retained=[])}
 
+    def checked_mh_sources(self, item, refs):
+        sources, unresolved = self.mh_sources(refs)
+        if sources and not unresolved:
+            try:
+                self.direct_sources(item["claim"], sources)
+            except ValueError:
+                return [], refs
+        return sources, unresolved
+
     def aggregate_mh(self, active, proposal, assessment, bound):
         pending = {}
         for key in active:
@@ -2540,7 +2666,7 @@ class EvidenceObligationAgent:
                         and vote.get("sources")
                         and item["claim"]["kind"] == "answer"
                     ):
-                        sources, unresolved = self.mh_sources(vote["sources"])
+                        sources, unresolved = self.checked_mh_sources(item, vote["sources"])
                         if sources and not unresolved:
                             item = dict(
                                 item, sources=sources, citations=[s["citation"] for s in sources]
@@ -2565,7 +2691,7 @@ class EvidenceObligationAgent:
                 elif not item["answer"]:
                     issue = "Thiếu kết luận."
                 elif vote.get("sources"):
-                    sources, unresolved = self.mh_sources(vote["sources"])
+                    sources, unresolved = self.checked_mh_sources(item, vote["sources"])
                     if unresolved or not sources:
                         issue = "Verifier chưa xác định được nguồn: " + dump(unresolved)
                     else:
