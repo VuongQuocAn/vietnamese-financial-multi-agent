@@ -46,3 +46,5 @@ Overlay đọc `answer_reading` đã phát hành và vị trí nguồn. Phép t�
 ## 13/12/2026 · WEB-04
 
 Quyết định Owner thay thế kế hoạch cũ. Web ưu tiên PDF gốc và dùng duy nhất GPT-6 Luna (`gpt-6-luna`) cho OCR cần Vision. Bỏ đối chứng Gemini. Giữ khả năng đọc artifact trước đây, không OCR lại corpus. Model chat độc lập. Tách dữ liệu chạy mới theo nội dung và lần xử lý. Chỉ điều phối viên chính được phép chi từ ngân sách chung 1 USD. Không push, merge hoặc triển khai dịch vụ.
+
+Chọn 4 worker mặc định, giới hạn từ 1 đến 12. Giữ kết quả theo trang. Nếu đã gửi mà chưa rõ chi phí, lưu cận trên và không tự gửi lại trang đó. Trang thiếu chặn QA toàn tài liệu. Khi đủ trang, lập chỉ mục và kiểm tra truy xuất trước khi công bố theo phiên. Tọa độ chỉ hiển thị khi có căn cứ. Giữ giá trị chưa rõ dấu ở dạng gốc. Giới hạn thuyết minh và bằng chứng nằm trong [kết quả WEB-04](WEB-04.md).

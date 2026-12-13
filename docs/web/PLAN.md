@@ -8,7 +8,7 @@ Bản bàn giao ngày 13/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 
 **GITHUB-SYNC-02 · FinTrace trên main** tập hợp bốn Goal đã hoàn tất. Đọc [hướng dẫn chạy](../../README.md), [quyết định](DECISIONS.md), [checkpoint WEB-03](WEB-03.md) và [kiểm kê skill](skills-manifest.json). Khi tiếp quản, so SHA của `origin/main` với lần chạy [CI trên main](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/actions/workflows/ci.yml?query=branch%3Amain). Trạng thái CI gắn với từng commit.
 
-**Goal hiện tại** là [WEB-04](WEB-04.md), OCR song song và tự động xử lý tài liệu. Dịch vụ vẫn chạy cục bộ.
+**Đã hoàn thành [WEB-04](WEB-04.md)** cho quy trình xử lý tài liệu cục bộ. WEB-05 chưa bắt đầu.
 
 | ID | Phạm vi | Trạng thái | Phụ thuộc |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Bản bàn giao ngày 13/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 | [WEB-02](WEB-02.md) · `4bda2ec` | Sơ đồ tác nhân, trả lời có thuyết minh, truy vết nguồn | DONE | WEB-01 |
 | [WEB-03](WEB-03.md) · `fc82907` | EF-EG dạng đám mây neuron | DONE | WEB-01, sự kiện và liên kết nguồn của WEB-02 |
 | GITHUB-SYNC-02 | Tích hợp FinTrace vào main, README, ảnh demo và CI | DONE | WEB-00 đến WEB-03 |
-| WEB-04 | Trích xuất PDF và OCR Luna song song | IN_PROGRESS | GITHUB-SYNC-02 |
+| WEB-04 | Trích xuất PDF và OCR Luna song song | DONE | GITHUB-SYNC-02 |
 | WEB-05 | Tài khoản, dữ liệu nhiều người dùng và triển khai | TODO | Kiểm tích hợp các luồng đã chọn để phát hành |
 
 Lịch trên là kế hoạch. Chỉ thực thi Goal đang được giao. Tài liệu này không cấp quyền chi tiền, push, merge hoặc mở dịch vụ ra Internet.

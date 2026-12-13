@@ -1,5 +1,13 @@
 # DACNTT-WEB-04 · Tự động xử lý tài liệu
 
+**DONE · 13/12/2026 · feature/dacntt-web-04-parallel-ocr**. Mã triển khai `ee35ffed9ccee2e44b7864bf993734b31ba74cd4`, gốc `de8b6808c48377d2d58b1796420b025d9355ee48`. HEAD bàn giao là commit tài liệu kế sau mốc triển khai. Xem `test-results/release.json` trong `artifacts/DACNTT-WEB-04.zip` để đối chiếu SHA đầy đủ.
+
+Upload mới dùng PDFium tại máy hoặc GPT-6 Luna. Một khóa OpenAI cho Vision và QA OpenAI. Bốn worker theo mặc định. BBS 2025 lên Ready sau 170,34 giây từ tạo tài liệu, có gián đoạn thủ công. Chi phí toàn nhiệm vụ 0,035628275 USD, không còn lượt đang chạy hoặc chưa xác nhận. Không cần gọi lại khi resume. PDF trang 7 có vùng ô, các trang thiếu tọa độ dùng nguồn ở mức trang và bảng trích xuất. Mở PDF trung vị 4,156 xuống 1,281 giây trên ba lượt cùng môi trường.
+
+Mốc cuối đã kiểm tra ma trận độc lập 18/18, Docker, trình duyệt, chi phí và hai phiên bằng chứng. Phạm vi 163 ô số và 7 dấu gạch đạt. Các giới hạn ở trang 24, thuyết minh và trích dẫn câu hỏi trực tiếp còn hiệu lực. Xem `extraction-quality.md` và `independent-review.md` trong ZIP. Không đẩy nhánh lên GitHub, không nhập main, không triển khai dịch vụ. Bước tiếp theo dành cho Owner là xem xét nghiệm thu bản web local. WEB-05 chưa bắt đầu.
+
+## Nhật ký
+
 IN_PROGRESS · 13/12/2026 11:40 ICT · `feature/dacntt-web-04-parallel-ocr` · HEAD gốc `de8b6808c48377d2d58b1796420b025d9355ee48`. Một checkout web. Hai script riêng của Owner chưa track, giữ nguyên. Thay đổi tài liệu local chưa commit.
 
 Đã xác minh main và mốc khởi đầu. Đang kiểm tra pipeline và API. Dự kiến trích xuất trực tiếp và Vision từng trang bằng `gpt-6-luna`. Chưa chạy OCR, QA hay kiểm thử mới. Chi phí và dự phòng 0 USD, còn 1 USD. Không có request đang chạy. Artifact ở `artifacts/DACNTT-WEB-04/`. Không chạy lại trang đã xong. Trước khi resume kiểm tra Git, sổ chi phí, tiến trình, cache và trạng thái thực tế.
