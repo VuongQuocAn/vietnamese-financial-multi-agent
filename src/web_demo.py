@@ -1182,6 +1182,7 @@ class TurnRequest(Preferences):
 
 def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=None):
     from .api.chat_attachments import advance_attachments
+    from .api.cloud import CloudIndex, cloud
     from .api.main import create_app as create_documents
 
     documents = create_documents(storage_root=storage / "documents-store")
@@ -1261,6 +1262,7 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         app.state.demo = demo or Demo(root, storage, assets, budget)
         try:
             async with documents.router.lifespan_context(documents):
+                app.state.cloud = CloudIndex(app.state.demo, documents.state.store)
                 stop = asyncio.Event()
 
                 async def monitor():
@@ -1282,6 +1284,7 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
                 finally:
                     stop.set()
                     await worker
+                    await asyncio.to_thread(app.state.cloud.close)
         finally:
             app.state.demo.close()
 
@@ -1646,5 +1649,6 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
             else d.graph(filing, ref, node, limit)
         )
 
+    app.get("/api/cloud")(cloud)
     app.mount("/", documents)
     return app

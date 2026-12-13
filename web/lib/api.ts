@@ -159,7 +159,13 @@ export const stateLabel = (state: string) =>
     running: "Đang xử lý",
     queued: "Đang chờ",
   })[state] || state;
-export function graphLink(session: string, run: Run, index = 0) {
+export type GraphRun = Pick<Run, "session" | "id" | "reading"> & {
+  result: {
+    report?: ReportPin | null;
+    citations: Pick<Citation, "report" | "page" | "filing">[];
+  } | null;
+};
+export function graphLink(session: string, run: GraphRun, index = 0) {
   const ref = run.result?.citations[index];
   return `/graph?${new URLSearchParams({ session, run: run.id, ...(ref?.report || run.result?.report), ...(ref ? { filing: ref.filing, citation: String(index) } : {}) })}`;
 }

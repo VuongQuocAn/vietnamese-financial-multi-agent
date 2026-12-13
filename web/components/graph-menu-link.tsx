@@ -4,7 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 
 export default function GraphMenuLink() {
   const current = useSearchParams();
-  const query = new URLSearchParams({ scope: "report" });
+  const query = new URLSearchParams();
   for (const key of ["filing", "document", "attempt", "session", "run"]) {
     const value = current.get(key);
     if (value) query.set(key, value);
@@ -16,7 +16,7 @@ export default function GraphMenuLink() {
     <Link
       prefetch={false}
       aria-current={path === "/graph" ? "page" : undefined}
-      href={"/graph?" + query}
+      href={query.size ? "/graph?" + query : "/graph"}
     >
       Đồ thị EF-EG
     </Link>

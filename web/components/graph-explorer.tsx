@@ -1,692 +1,929 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
 import {
+  Aperture,
   ArrowLeft,
-  ArrowUpRight,
-  BookOpen,
-  ChevronDown,
-  FileText,
-  GitBranch,
-  Network,
+  ChevronRight,
+  Crosshair,
+  Expand,
+  Focus,
+  GitFork,
+  Layers3,
+  List,
+  Maximize,
+  MessageCircle,
+  Minus,
+  Orbit,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Settings2,
+  X,
 } from "lucide-react";
-import { api, type Run } from "@/lib/api";
+import { api, graphLink } from "@/lib/api";
 import {
-  GraphScene,
-  cellColumn,
-  styles,
-  tableName,
-  titleOf,
-  type GraphData,
-  type GraphNode,
-} from "./graph-scene";
+  count,
+  kinds,
+  lineage,
+  sectionName,
+  summarize,
+  type CloudNode,
+  type Kind,
+  type Pin,
+  type Model,
+} from "@/lib/cloud";
+import {
+  Evidence,
+  NodeList,
+  Proofs,
+  ReportInfo,
+  SearchBox,
+  origin,
+  symbol,
+} from "./cloud-inspector";
+import { GraphScene, type Command } from "./graph-scene";
+import { pinParams, useCloud } from "./use-cloud";
 
-import { ReportOutline, sectionLabel, type Directory } from "./report-outline";
-
-function friendlyReport(key: string) {
-  return key.replace(/\.pdf$/i, "").replace(/_/g, " ");
-}
-function columnUnit(header = ""): string {
-  const matches = [
-    ...header.matchAll(
-      /(?<![\p{L}\d])((?:(?:nghìn|ngàn|triệu|tỷ|tỉ)\s+)*(?:VND|VNĐ|đồng|USD|EUR)|%)(?![\p{L}\d])/giu,
-    ),
-  ];
-  if (matches.length !== 1) return "";
-  const [match] = matches;
-  const before = header.slice(0, match.index).trimEnd();
-  const after = header.slice(match.index! + match[0].length).trim();
-  // A date can follow a unit in a financial column, e.g. "Giá gốc VND 31/12/2025".
-  if (
-    after &&
-    after !== ")" &&
-    !/^(?:\d{1,2}[/-]){0,2}(?:19|20)\d{2}$/.test(after)
-  )
-    return "";
-  // Never silently strip a divisor or an unrecognised numeric multiplier.
-  if (
-    /[\/×*]$/.test(before) ||
-    (/\d$/.test(before) && !/\b(?:19|20)\d{2}$/.test(before))
-  )
-    return "";
-  return match[0];
-}
-
-function valueText(value: unknown): string {
-  if (typeof value === "string" || typeof value === "number")
-    return String(value);
-  if (
-    value &&
-    typeof value === "object" &&
-    "text" in value &&
-    typeof value.text === "string"
-  )
-    return value.text;
-  return "";
-}
-// Stack column groups vertically to keep whole numbers visible in a narrow reading pane.
-function SourceRow({
-  node,
-  select,
-}: {
-  node: GraphNode;
-  select: (id: string) => void;
-}) {
-  const { columns = [], row = [], cell_nodes = [] } = node.detail,
-    active = cellColumn(node);
-  const groups: number[][] = [];
-  for (let i = 0; i < row.length; i += i === 0 ? 1 : 2)
-    groups.push(i === 0 ? [0] : [i, i + 1].filter((k) => k < row.length));
+const empty: Model = { nodes: [], edges: [] };
+const labels = {
+  universe: "Toàn kho",
+  company: "Doanh nghiệp",
+  report: "Cấu trúc báo cáo",
+  evidence: "Bằng chứng",
+  search: "Tìm kiếm",
+};
+const fields = [
+  "filing",
+  "document",
+  "attempt",
+  "snapshot_id",
+  "document_id",
+  "cursor",
+  "node",
+  "depth",
+  "page",
+  "section",
+  "company",
+  "limit",
+  "edge_limit",
+];
+function tool(
+  title: string,
+  icon: ReactNode,
+  action: () => void,
+  active?: boolean,
+) {
   return (
-    <div className="net-row">
-      {groups.map((group) => (
-        <table key={group[0]}>
-          <thead>
-            <tr>
-              {group.map((k) => (
-                <th key={k} scope="col">
-                  {columns[k] || "Cột " + (k + 1)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              {group.map((k) => (
-                <td key={k} data-current={k === active}>
-                  {cell_nodes[k] ? (
-                    <button
-                      aria-pressed={k === active}
-                      onClick={() => select(cell_nodes[k]!)}
-                    >
-                      {row[k] || "—"}
-                    </button>
-                  ) : (
-                    row[k] || "—"
-                  )}
-                </td>
-              ))}
-            </tr>
-          </tbody>
-        </table>
-      ))}
-    </div>
+    <button
+      key={title}
+      type="button"
+      title={title}
+      aria-label={title}
+      aria-pressed={active}
+      onClick={action}
+    >
+      {icon}
+    </button>
   );
+}
+function buildQuery(url: URLSearchParams) {
+  const scope = url.get("scope");
+  const view =
+    scope === "company"
+      ? "company"
+      : scope === "universe"
+        ? "universe"
+        : scope === "evidence" ||
+            scope === "region" ||
+            (!scope && url.has("citation"))
+          ? "evidence"
+          : url.has("filing")
+            ? "report"
+            : "universe";
+  const q = new URLSearchParams({ scope: view });
+  for (const key of fields) {
+    if (view === "universe" && !["limit", "cursor"].includes(key)) continue;
+    const value = url.get(key);
+    if (value) q.set(key, value);
+  }
+  if (view === "evidence") {
+    if (!q.has("node") && url.get("root")) q.set("node", url.get("root")!);
+    if (url.has("citation") && url.get("run")) {
+      q.set("citation", url.get("citation")!);
+      q.set("run", url.get("run")!);
+    }
+  }
+  return q;
 }
 export default function GraphExplorer() {
   const params = useSearchParams();
-  const key = ["run", "document", "attempt", "filing"]
-    .map((k) => params.get(k))
-    .join("|");
-  return <ReportGraph key={key} />;
-}
-
-function ReportGraph() {
-  const params = useSearchParams();
-  const session = params.get("session"),
-    run = params.get("run"),
-    doc = params.get("document"),
-    attempt = params.get("attempt");
-  const router = useRouter();
-  const [reports, setReports] = useState<
-    { filing: string; name: string; document?: string; attempt?: string }[]
-  >([]);
-  const filing =
-    params.get("filing") ||
-    (!run && !doc && reports.find((r) => !r.document)?.filing) ||
+  const q = buildQuery(new URLSearchParams(params.toString()));
+  const key = q.toString(),
+    session = params.get("session") || "",
+    runId = params.get("run") || "";
+  const { entry, previous, error, refresh } = useCloud(key, runId, session);
+  const data = entry?.data,
+    run = entry?.run;
+  const scene = entry?.data || previous?.data;
+  const [mode, panel] = useState<"open" | "closed" | "list">("open");
+  const [quality, qualitySet] = useState(-1);
+  const [motion, animate] = useState(
+    () => !matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const [spin, rotate] = useState(false);
+  const [preparing, prepare] = useState("");
+  const [notice, tell] = useState("");
+  const [settings, showSettings] = useState(false);
+  const [legend, showLegend] = useState(false);
+  const [enabled, enable] = useState(true);
+  const [step, replay] = useState(-1);
+  const [command, send] = useState<{ action: Command }>();
+  const [checked, check] = useState<string[]>([]);
+  const root = useRef<HTMLElement>(null);
+  const [full, maximize] = useState(false);
+  const [fallback, fail] = useState(false);
+  const onFallback = useCallback(() => {
+    panel("list");
+    fail(true);
+  }, [panel, fail]);
+  const [picking, selectRuntime] = useState("");
+  const [filter, narrow] = useState("");
+  const [viewed, view] = useState("");
+  const company = scene?.scope === "company",
+    report = scene?.scope === "report",
+    evidence = scene?.scope === "evidence";
+  const current = scene?.report;
+  const pin = current?.pin;
+  const selectedId =
+    params.get("inspect") ||
+    scene?.selected ||
+    (company ? scene?.nodes[0]?.id : "") ||
     "";
-  const reportKey = (f: string, d?: string | null, t?: string | null) =>
-    [f, d || "", t || ""].join("|");
-  const currentKey = reportKey(filing, doc, attempt);
-  const [filename, setFilename] = useState("");
-  const [runData, setRunData] = useState<Run>();
-  const [graph, setGraph] = useState<GraphData>();
-  const [directory, setDirectory] = useState<Directory>();
-  const [reportError, setError] = useState("");
-  const [regionError, setRegionError] = useState<{
-    key: string;
-    message: string;
-  }>();
-  const visited = useRef(new Map<string, GraphData>());
-  const [loadedKey, setLoadedKey] = useState("");
-  const citation = params.get("citation");
-  const scope =
-    params.get("scope") || (run && citation !== null ? "region" : "report");
-  const seed = params.get("root"),
-    wanted = params.get("node"),
-    section = params.get("section") || "";
-  function address(
-    view: string,
-    group = "",
-    root = "",
-    node = "",
-    ref: string | null = null,
-  ) {
-    const q = new URLSearchParams({ filing, scope: view });
-    if (doc) q.set("document", doc);
-    if (attempt) q.set("attempt", attempt);
-    if (run) q.set("run", run);
-    if (session) q.set("session", session);
-    if (group) q.set("section", group);
-    if (root) q.set("root", root);
-    if (node) q.set("node", node);
-    if (ref !== null) q.set("citation", ref);
-    return "/graph?" + q;
-  }
-  const outlineHref = (group: string, node?: string) =>
-    address(node ? "region" : "section", group, node);
+  const involved = useMemo(
+    () =>
+      lineage(scene?.citation_map || {}, entry?.run?.reading?.sections || []),
+    [scene, entry?.run],
+  );
+  const overlay = enabled ? involved : empty;
+  const order = useMemo(
+    () => [
+      ...new Set(Object.values(scene?.citation_map || {})),
+      ...overlay.nodes.map((n) => n.id),
+    ],
+    [scene, overlay],
+  );
+  const model = useMemo(() => {
+    if (!scene) return;
+    const summary = summarize(scene);
+    if (scene.scope !== "company" || checked.length === 0) return summary;
+    const ids = new Set(
+      summary.nodes
+        .filter(
+          (n) => n.kind === "company" || checked.includes(n.parent || n.id),
+        )
+        .map((n) => n.id),
+    );
+    return {
+      ...summary,
+      nodes: summary.nodes.filter((n) => ids.has(n.id)),
+      edges: summary.edges.filter((e) => ids.has(e.target)),
+    };
+  }, [scene, checked]);
+  const selected = model?.nodes.find((n) => n.id === selectedId);
+  const active = order[step] || picking || selected?.id || "";
+  const path = params.has("citation") && evidence;
+  const cursor = Number(q.get("cursor") || 0);
+  const [fullPage, setFullPage] = useState(false);
+  const allKinds = Array.from(
+    new Set(model?.nodes.map((n) => n.group || n.kind)),
+  );
+  const legendText = evidence
+    ? "Cạnh gốc EF-EG"
+    : "Đường nối biểu thị quan hệ chứa";
+  const title = current?.label || model?.nodes[0]?.ticker;
+  const parent = evidence ? "report" : report ? "company" : "universe";
+  const showPanel =
+    mode === "list" || (mode === "open" && !!(selected || current));
+  const chat = new URLSearchParams();
+  if (session || run?.session) chat.set("session", session || run!.session);
+  if (runId) chat.set("run", runId);
   useEffect(() => {
-    let alive = true;
-    api<typeof reports>("/graph/reports")
-      .then((rows) => {
-        if (!alive) return;
-        setReports(rows);
-        if (!rows.length) setError("Chưa có báo cáo để khám phá.");
-      })
-      .catch((e) => {
-        if (alive) setError(e.message);
-      });
+    const change = () => maximize(!!document.fullscreenElement);
+    const back = () => {
+      panel("open");
+      check([]);
+      replay(-1);
+      selectRuntime("");
+      view("");
+      narrow("");
+    };
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    const toggle = () => animate(!reduce.matches);
+    document.addEventListener("fullscreenchange", change);
+    window.addEventListener("popstate", back);
+    reduce.addEventListener("change", toggle);
     return () => {
-      alive = false;
+      document.removeEventListener("fullscreenchange", change);
+      window.removeEventListener("popstate", back);
+      reduce.removeEventListener("change", toggle);
     };
   }, []);
   useEffect(() => {
-    let alive = true;
-    if (doc)
-      api<{ filename: string }>("/documents/" + doc)
-        .then((d) => {
-          if (alive) setFilename(d.filename);
-        })
-        .catch((e) => {
-          if (alive) setError(e.message);
-        });
-    if (run)
-      api<Run>("/runs/" + run)
-        .then((r) => {
-          if (alive) setRunData(r);
-        })
-        .catch((e) => {
-          if (alive) setError(e.message);
-        });
-    return () => {
-      alive = false;
-    };
-  }, [doc, run]);
-  // A menu link from a chat/PDF may carry only the run or document reference.
-  // Resolve its pinned filing before requesting a directory.
-  const resolved =
-    runData?.result?.citations?.find((c) => c.report?.document === doc)
-      ?.report ||
-    runData?.result?.report ||
-    reports.find((r) => doc && r.document === doc && r.attempt === attempt);
-  const alias = resolved?.filing || runData?.result?.citations?.[0]?.filing;
-  const unresolved =
-    doc && !filing && reports.length > 0 && (!run || runData) && !alias;
-  useEffect(() => {
-    if (filing || !reports.length || (run && !runData) || unresolved) return;
-    const q = new URLSearchParams({
-      filing: alias || reports[0].filing,
-      scope: "report",
-    });
-    if (resolved?.document && resolved.attempt) {
-      q.set("document", resolved.document);
-      q.set("attempt", resolved.attempt);
-    }
-    if (run) q.set("run", run);
-    if (session) q.set("session", session);
-    router.replace("/graph?" + q, { scroll: false });
-  }, [
-    filing,
-    reports,
-    run,
-    runData,
-    session,
-    router,
-    unresolved,
-    resolved,
-    alias,
-  ]);
-  const base = new URLSearchParams({ filing });
-  if (doc && attempt) {
-    base.set("document", doc);
-    base.set("attempt", attempt);
-  }
-  const directoryKey = base.toString();
-  useEffect(() => {
-    let alive = true;
-    if (filing)
-      api<Directory>("/graph?scope=report&" + directoryKey)
-        .then((data) => {
-          if (alive) setDirectory(data);
-        })
-        .catch((e) => {
-          if (alive) setError(e.message);
-        });
-    return () => {
-      alive = false;
-    };
-  }, [filing, directoryKey]);
-  if (run && citation !== null) {
-    base.set("run", run);
-    base.set("citation", citation);
-  }
-  if (seed) base.set("node", seed);
-  base.set("limit", seed ? "80" : "50");
-  const queryKey = base.toString();
-  useEffect(() => {
-    if (!filing || scope !== "region") return;
-    let alive = true;
-    const cached = visited.current.get(queryKey);
-    (cached ? Promise.resolve(cached) : api<GraphData>("/graph?" + queryKey))
-      .then((g) => {
-        if (alive) {
-          if (visited.current.size >= 12)
-            visited.current.delete(visited.current.keys().next().value!);
-          visited.current.set(queryKey, g);
-          setRegionError(undefined);
-          setGraph(g);
-          setLoadedKey(queryKey);
-        }
-      })
-      .catch((e) => {
-        if (alive) setRegionError({ key: queryKey, message: e.message });
-      });
-    return () => {
-      alive = false;
-    };
-  }, [filing, queryKey, scope]);
-  const error =
-    reportError ||
-    (unresolved
-      ? "Chưa xác định được báo cáo của phiên tài liệu này."
-      : scope === "region" && regionError?.key === queryKey
-        ? regionError.message
-        : "");
-  const loading = scope === "region" && loadedKey !== queryKey && !error;
-  const selected = wanted || graph?.selected || "";
-  const n =
-    scope === "region" && loadedKey === queryKey
-      ? graph?.nodes.find((x) => x.node_id === selected)
-      : undefined;
-  const d = n?.detail,
-    col = n ? cellColumn(n) : undefined;
-  const block = d?.pointer?.match(/^\/blocks\/(\d+)/)?.[1];
-  const entry = directory?.entries.find(
-    (e) => e.page === d?.page && e.block === Number(block),
-  );
-  const group = entry?.section || section;
-  function select(id: string) {
-    const inScene = graph?.nodes.some((x) => x.node_id === id);
-    router.push(
-      address("region", group, inScene ? seed || "" : id, id, citation),
-      { scroll: false },
+    if (step < 0) return;
+    const t = setTimeout(
+      () => replay(step + 1 < order.length ? step + 1 : -1),
+      1450,
     );
+    return () => clearTimeout(t);
+  }, [step, order.length]);
+
+  function push(next: URLSearchParams, retain = false) {
+    if (session) next.set("session", session);
+    if (runId) next.set("run", runId);
+    window.history.pushState(null, "", "/graph?" + next);
+    panel("open");
+    setFactPage(0);
+    narrow("");
+    view("");
+    showSettings(false);
+    replay(-1);
+    selectRuntime("");
+    if (!retain) check([]);
   }
-  function around(id: string) {
-    router.push(address("region", group, id, id, citation), { scroll: false });
+  function go(scope: string, source?: Pin, extra: Record<string, string> = {}) {
+    const next = pinParams(source);
+    next.set("scope", scope);
+    for (const [k, v] of Object.entries(extra)) if (v) next.set(k, v);
+    push(next);
   }
-  const report = friendlyReport(
-    filename ||
-      reports.find(
-        (r) => reportKey(r.filing, r.document, r.attempt) === currentKey,
-      )?.name ||
-      (doc ? "Báo cáo đính kèm" : filing),
+  function adjust(changes: Record<string, string>) {
+    const next = new URLSearchParams(q);
+    next.delete("cursor");
+    for (const [k, v] of Object.entries(changes))
+      if (v) next.set(k, v);
+      else next.delete(k);
+    push(next);
+  }
+  async function prepareReport(document: string, attempt: string) {
+    prepare(document);
+    tell("");
+    try {
+      await api("/reports/" + document + "/" + attempt + "/graph", {
+        method: "POST",
+      });
+      refresh();
+    } catch {
+      tell("Chưa thể lập chỉ mục. Kiểm tra kết quả xử lý trong Tài liệu.");
+    } finally {
+      prepare("");
+    }
+  }
+  function back() {
+    if (parent === "company" && current?.company)
+      go("company", undefined, { company: current.company });
+    else if (parent === "report" && pin) go("report", pin);
+    else go("universe");
+  }
+  function open(id: string) {
+    if (pin)
+      go("evidence", pin, {
+        node: id,
+        citation: path ? q.get("citation") || "" : "",
+      });
+  }
+  function choose(n: CloudNode) {
+    if (n.refs) {
+      panel("open");
+      selectRuntime(n.id);
+      replay(-1);
+      const chain =
+        root.current?.querySelector<HTMLDetailsElement>(".cg-chain");
+      if (chain) {
+        chain.open = true;
+        chain.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
+    if (n.kind === "company") {
+      if (company) {
+        panel("open");
+        send({ action: "cluster" });
+        return;
+      }
+      go("company", undefined, { company: n.company! });
+      return;
+    }
+    if (n.kind === "group" || n.kind === "report") {
+      if (n.group === "source_fact") {
+        const next = pinParams(n.pin);
+        next.set("scope", "report");
+        push(next);
+        view("source_fact");
+      } else {
+        go("report", n.pin);
+        view(n.group || "");
+      }
+      return;
+    }
+    if (n.kind === "section") {
+      go("report", pin, { section: n.section! });
+      return;
+    }
+    if (n.pin) go("evidence", n.pin, { node: n.id });
+    else open(n.id);
+  }
+  function inspect(n: CloudNode) {
+    if (!company && n.kind === "report") {
+      const next = new URLSearchParams(q);
+      next.set("inspect", n.id);
+      push(next, true);
+      send({ action: "focus" });
+    } else choose(n);
+  }
+  function cite(i: number) {
+    if (run) {
+      const link = graphLink(run.session, run, i);
+      push(new URLSearchParams(link.slice(link.indexOf("?") + 1)));
+    }
+  }
+  const [factPage, setFactPage] = useState(0);
+  const groupSearch = pinParams(pin);
+  groupSearch.set("kind", "source_fact");
+  groupSearch.set("cursor", String(factPage));
+  for (const name of ["section", "page"])
+    if (q.has(name)) groupSearch.set(name, q.get(name)!);
+  groupSearch.set("scope", "search");
+  groupSearch.set("q", filter);
+  const facts = useCloud(
+    report && viewed === "source_fact" ? groupSearch.toString() : "",
   );
-  const back = session
-    ? "/chat?" + new URLSearchParams({ session, ...(run ? { run } : {}) })
-    : doc
-      ? "/evidence/" + doc + "?attempt=" + attempt
-      : "/chat";
-  const pdfParams = new URLSearchParams({
-    ...(attempt ? { attempt } : {}),
-    ...(session ? { session } : {}),
-    ...(run ? { run } : {}),
-    page: String(d?.page || 1),
-  });
-  if (n?.citation_match)
-    pdfParams.set("citation", params.get("citation") || "0");
-  const links =
-    graph?.edges.filter(
-      (e) => e.source === selected || e.target === selected,
-    ) || [];
-  const peers = [
-    ...new Set(links.map((e) => (e.source === selected ? e.target : e.source))),
-  ];
-  const value =
-    col !== undefined
-      ? d?.row?.[col]
-      : n?.kind === "source_fact"
-        ? valueText(d?.value)
-        : "";
-  const unit =
-    d?.unit?.trim() || (col !== undefined ? columnUnit(d?.columns?.[col]) : "");
-  const title = n ? titleOf(n) : "";
-  const cites = runData?.result?.citations || [];
+  const directory = (
+    viewed === "source_fact" ? facts.entry?.data.nodes || [] : data?.nodes || []
+  ).filter(
+    (n) =>
+      (!viewed || n.kind === viewed) &&
+      (!filter ||
+        viewed === "source_fact" ||
+        n.label.toLowerCase().includes(filter.toLowerCase())),
+  );
+  const action = (name: Command) => () => send({ action: name });
+  const legendKinds: Kind[] = Array.from(
+    new Set([...allKinds, ...overlay.nodes.map((n) => n.kind)]),
+  );
+  const companyList = data?.nodes.filter((n) => n.kind === "report") || [];
   return (
-    <main className="net-page">
-      <header className="net-header">
-        <div className="net-heading">
-          <span className="net-logo">
-            <Network size={23} />
-          </span>
-          <h1>Khám phá EF-EG</h1>
-        </div>
-        <div className="net-nav">
-          <label>
-            <FileText size={16} />
-            <select
-              aria-label="Báo cáo"
-              value={currentKey}
-              onChange={(e) => {
-                const r = reports.find(
-                  (r) =>
-                    reportKey(r.filing, r.document, r.attempt) ===
-                    e.target.value,
-                );
-                if (r)
-                  router.push(
-                    "/graph?" +
-                      new URLSearchParams({
-                        filing: r.filing,
-                        scope: "report",
-                        ...(r.document && r.attempt
-                          ? { document: r.document, attempt: r.attempt }
-                          : {}),
-                      }),
-                  );
-              }}
-            >
-              {!reports.some(
-                (r) =>
-                  reportKey(r.filing, r.document, r.attempt) === currentKey,
-              ) && <option value={currentKey}>{report}</option>}
-              {reports.map((r) => {
-                const k = reportKey(r.filing, r.document, r.attempt);
-                return (
-                  <option key={k} value={k}>
-                    {friendlyReport(r.name)}
-                    {r.document ? " · PDF" : ""}
-                  </option>
-                );
-              })}
-            </select>
-            <ChevronDown size={14} />
-          </label>
-          <Link href={back}>
-            <ArrowLeft size={16} />
-            {doc && !session ? "Quay lại tài liệu" : "Quay lại hội thoại"}
+    <main
+      className={"cg-root" + (fullPage ? " cg-max" : "")}
+      ref={root}
+      data-scope={data?.scope}
+    >
+      <div className="cg-top">
+        <nav aria-label="Phạm vi đồ thị">
+          {model?.scope !== "universe" &&
+            tool("Lên một cấp", <ArrowLeft />, back)}
+          <button onClick={() => go("universe")}>
+            <Aperture />
+            Toàn kho
+          </button>
+          {(company || current) && (
+            <>
+              <ChevronRight />
+              <button
+                onClick={() =>
+                  go("company", undefined, {
+                    company: (current || model!.nodes[0]).company!,
+                  })
+                }
+              >
+                {current?.ticker || title || "Doanh nghiệp"}
+              </button>
+            </>
+          )}
+          {current && (
+            <>
+              <ChevronRight />
+              <button onClick={() => go("report", pin)}>
+                {current.year} · {origin(current)}
+              </button>
+            </>
+          )}
+          {evidence && (
+            <>
+              <ChevronRight />
+              <b>Tr. {selected?.page || "—"}</b>
+            </>
+          )}
+        </nav>
+        <SearchBox select={choose} pin={pin} />
+        <div className="cg-top-tools">
+          {tool(
+            "Danh sách nút",
+            <List />,
+            () => panel(mode === "list" ? "open" : "list"),
+            mode === "list",
+          )}
+          {tool(
+            "Tùy chỉnh hiển thị",
+            <Settings2 />,
+            () => showSettings(!settings),
+            settings,
+          )}
+          <Link href={"/chat?" + chat} aria-label="Quay lại hội thoại">
+            <MessageCircle />
+            <span>Hội thoại</span>
           </Link>
         </div>
-      </header>
-      {error && (
-        <p role="alert" className="net-error">
-          {error}
-          <button type="button" onClick={() => window.location.reload()}>
-            Tải lại
-          </button>
-        </p>
-      )}
-      <nav className="report-path" aria-label="Vị trí trong báo cáo">
-        <Link href={address("report")} scroll={false}>
-          {report}
-        </Link>
-        {scope === "report" ? (
-          <span>Toàn báo cáo</span>
-        ) : (
-          <>
-            {group && (
-              <Link href={outlineHref(group)} scroll={false}>
-                {sectionLabel(group)}
-              </Link>
-            )}
-            {scope === "region" && d?.page && group !== "Trang " + d.page && (
-              <span>Trang {d.page}</span>
-            )}
-          </>
+        {settings && (
+          <section className="cg-pop settings">
+            <header>
+              Hiển thị{tool("Đóng cài đặt", <X />, () => showSettings(false))}
+            </header>
+            <label>
+              Chất lượng
+              <select
+                value={quality}
+                onChange={(e) => qualitySet(+e.target.value)}
+              >
+                {["Tự động", "Tiết kiệm", "Cân bằng", "Cao"].map((s, i) => (
+                  <option key={s} value={i - 1}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Chuyển động
+              <input
+                type="checkbox"
+                checked={motion}
+                onChange={() => animate(!motion)}
+              />
+            </label>
+            <label>
+              Tự xoay khi chưa chọn
+              <input
+                type="checkbox"
+                disabled={!motion}
+                checked={spin}
+                onChange={() => rotate(!spin)}
+              />
+            </label>
+            <button onClick={refresh}>
+              <RefreshCw />
+              Cập nhật dữ liệu
+            </button>
+          </section>
         )}
-        {scope !== "report" && directory && (
-          <select
-            aria-label="Chuyển phần"
-            value={group}
-            onChange={(e) => router.push(outlineHref(e.target.value))}
-          >
-            <option value="" disabled>
-              Chuyển phần…
-            </option>
-            {[...new Set(directory.entries.map((e) => e.section))].map((s) => (
-              <option key={s} value={s}>
-                {sectionLabel(s)}
-              </option>
-            ))}
-          </select>
-        )}
-      </nav>
-      {scope !== "region" ? (
-        directory ? (
-          <ReportOutline
-            key={currentKey + section}
-            directory={directory}
-            report={report}
-            section={scope === "section" ? section : ""}
-            href={outlineHref}
-          />
-        ) : (
-          <p className="net-wait" role="status">
-            {error ? "Chưa mở được mục lục." : "Đang đọc mục lục…"}
-          </p>
-        )
-      ) : (
-        <div className="net-layout">
-          {graph && graph.filing === filing && loadedKey === queryKey && n ? (
-            <GraphScene
-              key={graph.filing + (doc || "") + (attempt || "")}
-              graph={graph}
-              selected={selected}
-              onSelect={(node) => select(node.node_id)}
-              fromCitation={
-                citation !== null && !!run && graph.link_level !== "document"
-              }
-            />
-          ) : (
-            <p className="net-wait" role="status">
-              {error
-                ? "Chưa mở được đồ thị."
-                : loading
-                  ? "Đang đọc đồ thị nguồn…"
-                  : "Không tìm thấy nút trong vùng này."}
-            </p>
-          )}
-          <aside
-            className="net-reader"
-            aria-label="Bằng chứng đang chọn"
-            aria-busy={loading}
-          >
-            <div className="net-reader-title">
-              <BookOpen size={19} />
-              <h2>Bằng chứng nguồn</h2>
+      </div>
+      <div className="cg-work">
+        <section className="cg-stage">
+          <div className="cg-heading">
+            <div>
+              <i />
+              EF-EG · {labels[model?.scope || "universe"]}
             </div>
-            {n && d && (
-              <>
-                <div className="net-source-head" aria-live="polite">
-                  <span className="net-kind">
-                    {styles[n.kind].symbol} {styles[n.kind].name}
-                  </span>
-                  <p className="net-location">
-                    {[report, d.title, d.page && "Trang " + d.page]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                  <h3>{title}</h3>
-                  {value && (
-                    <div className="net-value">
-                      {value}
-                      {unit && (
-                        <>
-                          {" "}
-                          <small>{unit}</small>
-                        </>
+            <h1>
+              {company
+                ? model?.nodes[0]?.name
+                : current?.label || "Đám mây bằng chứng"}
+            </h1>
+            {model && (
+              <p>
+                {model.scope === "universe" && (
+                  <>
+                    {" "}
+                    {model.nodes.filter((n) => n.kind === "company").length} DN
+                    ·{" "}
+                  </>
+                )}
+                {model.reports != null && (
+                  <>
+                    {model.reports} báo cáo · {model.snapshots} phiên ·{" "}
+                  </>
+                )}
+                {count(model.total_nodes)} nút gốc · {count(model.total_edges)}{" "}
+                cạnh gốc
+              </p>
+            )}
+          </div>
+          <div className="cg-viewport" inert={!entry}>
+            {model && model.nodes.length > 0 && (
+              <GraphScene
+                data={model}
+                selected={active}
+                onSelect={inspect}
+                onFallback={onFallback}
+                quality={quality}
+                motion={motion}
+                spin={spin}
+                overlay={overlay}
+                command={command}
+              />
+            )}
+          </div>
+          {!!model?.indexing && (
+            <div role="status" className="cg-note">
+              Đang tổng hợp {model.indexing} báo cáo · Số liệu tạm thời
+            </div>
+          )}
+          {!!model?.pending?.length && (
+            <button className="cg-note" onClick={() => panel("list")}>
+              {model.pending_count || model.pending.length} tài liệu cần chú ý
+            </button>
+          )}
+          {!entry && (
+            <div className="cg-error" role="status">
+              {error || "Đang tải dữ liệu…"}
+              {error && (
+                <>
+                  <button onClick={refresh}>Thử lại</button>
+                  <button onClick={() => go("universe")}>Về toàn kho</button>
+                </>
+              )}
+            </div>
+          )}
+          {entry && !model?.nodes.length && (
+            <div className="cg-error">
+              Không có dữ liệu trong vùng này.
+              <button onClick={back}>Quay lại</button>
+            </div>
+          )}
+          <div className="cg-tools">
+            {tool("Phóng to", <Plus />, action("in"))}
+            {tool("Thu nhỏ", <Minus />, action("out"))}
+            {tool("Vừa khung", <Expand />, action("fit"))}
+            {tool("Đặt lại góc nhìn", <RotateCcw />, action("reset"))}
+            {selected && tool("Tập trung nút", <Crosshair />, action("focus"))}
+            {selected && tool("Vừa cụm", <Focus />, action("cluster"))}
+            {tool(
+              motion ? "Dừng chuyển động" : "Bật chuyển động",
+              motion ? <Pause /> : <Play />,
+              () => animate(!motion),
+            )}
+            {tool(
+              full || fullPage ? "Thoát toàn màn hình" : "Toàn màn hình",
+              <Maximize />,
+              () => {
+                if (full) void document.exitFullscreen();
+                else if (
+                  fullPage ||
+                  !document.querySelector(".cg-root")?.requestFullscreen
+                )
+                  setFullPage(!fullPage);
+                else
+                  void document
+                    .querySelector(".cg-root")!
+                    .requestFullscreen()
+                    .catch(() => setFullPage(true));
+              },
+            )}
+          </div>
+          {path && run && (
+            <div className="cg-toggle">
+              {involved.nodes.length > 0 && (
+                <>
+                  <button
+                    aria-pressed={enabled}
+                    onClick={() => {
+                      enable(!enabled);
+                      replay(-1);
+                      selectRuntime("");
+                    }}
+                  >
+                    <GitFork />
+                    Đường lập luận
+                  </button>
+                  {enabled && (
+                    <button
+                      onClick={() => {
+                        replay(step < 0 ? 0 : -1);
+                        panel("open");
+                      }}
+                    >
+                      {step < 0 ? <Play /> : <Pause />}
+                      {step < 0 ? "Phát lại" : step + 1 + " / " + order.length}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+          {model && (
+            <div className="cg-footer">
+              <div className="cg-legend">
+                <button
+                  onClick={() => showLegend(!legend)}
+                  aria-expanded={legend}
+                >
+                  <Layers3 />
+                  Chú giải
+                </button>
+                {legendKinds
+                  .filter(
+                    (kind) =>
+                      !overlay.nodes.length ||
+                      ["proof", "claim", "anchor"].includes(kind),
+                  )
+                  .map((kind) => (
+                    <span key={kind}>
+                      {symbol({ kind, id: "", label: "" })}
+                      {kinds[kind]}
+                    </span>
+                  ))}
+              </div>
+              <div className="cg-stats">
+                <span>
+                  {model.nodes.length} nút · {model.edges.length} cạnh{" "}
+                  {evidence ? "EF-EG" : "phân cấp"}
+                  {overlay.nodes.length
+                    ? " + " + overlay.nodes.length + " lập luận"
+                    : ""}
+                </span>
+                {model.truncated && <b>Rút gọn</b>}
+                {cursor > 0 && (
+                  <button onClick={() => adjust({ cursor: "" })}>Về đầu</button>
+                )}
+                {model.next != null && (
+                  <button
+                    onClick={() => adjust({ cursor: String(model.next) })}
+                  >
+                    Xem tiếp
+                  </button>
+                )}
+              </div>
+              <small>{legendText} · Hạt mờ chỉ trang trí</small>
+              <small>
+                <Orbit /> Kéo để xoay · Kéo phải để dịch · Cuộn để thu phóng
+              </small>
+            </div>
+          )}
+          {legend && (
+            <div className="cg-pop cg-key">
+              <header>
+                Chú giải{tool("Đóng chú giải", <X />, () => showLegend(false))}
+              </header>
+              {legendKinds.map((kind) => (
+                <p key={kind}>
+                  {symbol({ kind, id: "", label: "" })}
+                  {kinds[kind]}
+                  {(company || !current) &&
+                  ["source_fact", "table", "text"].includes(kind)
+                    ? " · tổng hợp"
+                    : ""}
+                </p>
+              ))}
+              {overlay.nodes.length > 0 && (
+                <p>
+                  Cam · toán hạng và phép tính. Hồng · nguồn và kết luận. Không
+                  phải cạnh EF-EG.
+                </p>
+              )}
+              <p>
+                {legendText}. Hạt mờ và ánh sáng chỉ trang trí. Kích thước phân
+                biệt loại nút, không phản ánh giá trị hay độ tin cậy.
+              </p>
+              <p>Kéo để xoay, kéo hai ngón để dịch hoặc chụm để thu nhỏ.</p>
+            </div>
+          )}
+          {mode === "closed" && (current || selected) && (
+            <button className="cg-show" onClick={() => panel("open")}>
+              <List />
+              Chi tiết
+            </button>
+          )}
+        </section>
+        {showPanel && data && (
+          <aside className="cg-panel" key={key + mode}>
+            <header>
+              <strong>
+                {mode === "list"
+                  ? "Danh sách nút"
+                  : selected
+                    ? kinds[selected.kind]
+                    : labels[data.scope]}
+              </strong>
+              {tool("Đóng chi tiết", <X />, () => panel("closed"))}
+            </header>
+            <div className="cg-scroll">
+              {mode === "list" ? (
+                <>
+                  {fallback && <p>Chọn từ danh sách để mở dữ liệu.</p>}
+                  {notice && <p role="alert">{notice}</p>}
+                  {!!data.pending_count &&
+                    data.pending_count > (data.pending?.length || 0) && (
+                      <p>
+                        Chỉ hiện 128 tài liệu đầu tiên. Mở Tài liệu để xem toàn
+                        bộ.
+                      </p>
+                    )}
+                  {data.pending?.map((p) => (
+                    <div key={p.document}>
+                      {p.label} ·{" "}
+                      {(
+                        {
+                          unindexed: "Chờ lập chỉ mục",
+                          failed: "Xử lý lỗi",
+                          processing: "Đang xử lý",
+                          uploaded: "Đã tải lên",
+                        } as Record<string, string>
+                      )[p.status] || p.status}
+                      {p.attempt && (
+                        <button
+                          disabled={!!preparing}
+                          onClick={() => prepareReport(p.document, p.attempt!)}
+                        >
+                          {preparing === p.document
+                            ? "Đang chuẩn bị…"
+                            : "Chuẩn bị đồ thị"}
+                        </button>
                       )}
                     </div>
+                  ))}
+                  <input
+                    placeholder="Lọc danh sách…"
+                    aria-label="Lọc danh sách"
+                    value={filter}
+                    onChange={(e) => {
+                      narrow(e.target.value);
+                      setFactPage(0);
+                    }}
+                  />
+                  <NodeList nodes={directory} select={choose} />
+                </>
+              ) : company ? (
+                <>
+                  <h3>{model?.nodes[0]?.name}</h3>
+                  <p>Chọn nhiều bản để giới hạn cụm. Bấm tên để mở cấu trúc.</p>
+                  {checked.length > 0 && (
+                    <button onClick={() => check([])}>Hiện tất cả</button>
                   )}
-                  {(d.period || col !== undefined) && (
-                    <p className="net-period">
-                      {(col !== undefined && d.columns?.[col]) || d.period}
-                    </p>
-                  )}
-                  {run && n.citation_match && (
-                    <span className="net-match">
-                      ✓ Khớp vị trí trích dẫn [
-                      {Number(params.get("citation") || 0) + 1}]
-                    </span>
-                  )}
-                  {run && graph?.link_level === "page" && (
-                    <p>Trích dẫn xác định được trang nguồn.</p>
-                  )}
-                </div>
-                {d.row ? (
-                  <section>
-                    <h4>Dòng trong bảng gốc</h4>
-                    <SourceRow node={n} select={select} />
-                  </section>
-                ) : n.kind === "table" && d.columns ? (
-                  <section>
-                    <h4>Các dòng trong bảng</h4>
-                    {d.table_rows ? (
-                      <div className="report-rows">
-                        {d.table_rows.map((row, i) => {
-                          const cell = row.node;
-                          return cell ? (
-                            <button key={i} onClick={() => select(cell)}>
-                              {row.label || "Dòng " + (i + 1)}
-                              <ArrowUpRight size={14} />
-                            </button>
-                          ) : (
-                            <p key={i}>{row.label}</p>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <button onClick={() => around(selected)}>
-                        Mở các dòng của bảng
-                      </button>
-                    )}
-                  </section>
-                ) : (
-                  valueText(d.value) && (
-                    <section>
-                      <h4>Đoạn trích</h4>
-                      <blockquote>{valueText(d.value)}</blockquote>
-                    </section>
-                  )
-                )}
-                <div className="net-actions">
-                  {doc && d.page && (
-                    <Link href={"/evidence/" + doc + "?" + pdfParams}>
-                      <FileText size={16} />
-                      Mở PDF · trang {d.page}
-                      <ArrowUpRight size={16} />
-                    </Link>
-                  )}
-                  <button onClick={() => around(selected)} disabled={loading}>
-                    <GitBranch size={16} />
-                    {loading ? "Đang tải…" : "Mở rộng quanh nút"}
-                  </button>
-                </div>
-                {cites.length > 1 && filing === params.get("filing") && (
-                  <section>
-                    <h4>Trích dẫn trong câu trả lời</h4>
-                    <div className="net-citations">
-                      {cites.map((c, i) => {
-                        if (c.filing !== filing) return null;
-                        const href = address("region", "", "", "", String(i));
-                        return (
-                          <Link
-                            key={i}
-                            aria-current={
-                              n.citation_match &&
-                              Number(params.get("citation") || 0) === i
-                                ? "true"
-                                : undefined
-                            }
-                            href={href}
-                            scroll={false}
-                          >
-                            [{i + 1}] Trang {c.page}
-                          </Link>
-                        );
-                      })}
+                  {companyList.map((n) => (
+                    <div className="cg-choice" key={n.id}>
+                      <input
+                        type="checkbox"
+                        aria-label={"Chọn " + n.label + " " + origin(n)}
+                        checked={checked.includes(n.id)}
+                        onChange={(e) =>
+                          check(
+                            e.target.checked
+                              ? [...checked, n.id]
+                              : checked.filter((id) => id !== n.id),
+                          )
+                        }
+                      />
+                      <NodeList nodes={[n]} select={choose} />
                     </div>
-                  </section>
-                )}
-                {peers.length > 0 && (
-                  <section>
-                    <h4>
-                      Nút nối trực tiếp <span>{peers.length}</span>
-                    </h4>
-                    <div className="net-peers">
-                      {peers.map((id) => {
-                        const peer = graph!.nodes.find(
-                          (x) => x.node_id === id,
-                        )!;
-                        const c = cellColumn(peer);
-                        return (
-                          <button key={id} onClick={() => select(id)}>
-                            <span style={{ color: styles[peer.kind].color }}>
-                              {styles[peer.kind].symbol}
-                            </span>
-                            {peer.kind === "table"
-                              ? tableName(peer.detail.title)
-                              : titleOf(peer)}
-                            {c !== undefined
-                              ? " · " +
-                                (peer.detail.columns?.[c] || "") +
-                                " · " +
-                                (peer.detail.row?.[c] || "—")
-                              : ""}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-                )}
-                <details className="net-tech">
-                  <summary>Chi tiết kỹ thuật</summary>
-                  <dl>
-                    {Object.entries({
-                      Filing: filing,
-                      "Node ID": selected,
-                      "JSON pointer": d.pointer,
-                      ...(n.kind === "anchor" && "anchor" in n
-                        ? { Anchor: JSON.stringify(n.anchor) }
-                        : {}),
-                    }).map(
-                      ([key, val]) =>
-                        val && (
-                          <div key={key}>
-                            <dt>{key}</dt>
-                            <dd>{val}</dd>
-                          </div>
-                        ),
-                    )}
-                  </dl>
-                </details>
-                <details className="net-tech">
-                  <summary>Chọn nút bằng bàn phím</summary>
-                  <div className="net-peers">
-                    {graph!.nodes.map((v) => (
-                      <button key={v.node_id} onClick={() => select(v.node_id)}>
-                        {styles[v.kind].name} · {titleOf(v)}{" "}
-                        {v.detail.pointer?.match(/\/rows\/(\d+\/\d+)$/)?.[1]}
+                  ))}
+                </>
+              ) : report && current ? (
+                <>
+                  <ReportInfo n={current} />
+                  <div className="cg-filters">
+                    <select
+                      aria-label="Phần báo cáo"
+                      value={q.get("section") || ""}
+                      onChange={(e) =>
+                        adjust({ section: e.target.value, page: "" })
+                      }
+                    >
+                      <option value="">Mọi phần</option>
+                      {data.sections?.map((s) => (
+                        <option key={s} value={s}>
+                          {sectionName(s)}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Trang OCR"
+                      value={q.get("page") || ""}
+                      onChange={(e) =>
+                        adjust({ page: e.target.value, section: "" })
+                      }
+                    >
+                      <option value="">Mọi trang</option>
+                      {data.pages?.map((p) => (
+                        <option key={p} value={p}>
+                          Trang {p}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="cg-actions">
+                    {[
+                      ["", "Tất cả"],
+                      ["table", "Bảng"],
+                      ["text", "Văn bản"],
+                      ["source_fact", "Dữ kiện"],
+                    ].map(([k, v]) => (
+                      <button
+                        key={k}
+                        aria-pressed={viewed === k}
+                        onClick={() => {
+                          view(k);
+                          narrow("");
+                          setFactPage(0);
+                        }}
+                      >
+                        {v}
                       </button>
                     ))}
                   </div>
-                </details>
-              </>
-            )}
+                  <input
+                    value={filter}
+                    placeholder={
+                      viewed === "source_fact"
+                        ? "Nhập chỉ tiêu trong báo cáo…"
+                        : "Lọc mục đang hiển thị…"
+                    }
+                    aria-label="Lọc mục"
+                    onChange={(e) => {
+                      narrow(e.target.value);
+                      setFactPage(0);
+                    }}
+                  />
+                  <NodeList nodes={directory} select={choose} />
+                  {viewed === "source_fact" && (
+                    <div className="cg-actions">
+                      {facts.error ||
+                        (!facts.entry
+                          ? "Đang tìm…"
+                          : count(facts.entry.data.total) + " dữ kiện")}
+                      {factPage > 0 && (
+                        <button onClick={() => setFactPage(0)}>Về đầu</button>
+                      )}
+                      {facts.entry?.data.next != null && (
+                        <button
+                          onClick={() => setFactPage(facts.entry!.data.next!)}
+                        >
+                          Tiếp theo
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : evidence && selected ? (
+                <>
+                  {run && (
+                    <div className="cg-actions">
+                      {run.result?.citations.map((c, i) => (
+                        <button
+                          key={i}
+                          aria-pressed={q.get("citation") === String(i)}
+                          onClick={() => cite(i)}
+                        >
+                          Nguồn [{i + 1}] · tr. {c.page}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {overlay.nodes.length > 0 && (
+                    <details className="cg-chain">
+                      <summary>Xem phép tính và kết luận</summary>
+                      <Proofs nodes={overlay.nodes} cite={cite} step={active} />
+                    </details>
+                  )}
+                  <Evidence
+                    n={selected}
+                    data={data}
+                    open={open}
+                    expand={
+                      q.get("depth") === "3"
+                        ? undefined
+                        : () =>
+                            adjust({
+                              depth: "3",
+                              limit: "180",
+                              edge_limit: "720",
+                            })
+                    }
+                  />
+                </>
+              ) : selected ? (
+                <>
+                  <ReportInfo n={selected} />
+                  <button
+                    className="cg-primary"
+                    onClick={() => choose(selected)}
+                  >
+                    Mở báo cáo
+                  </button>
+                </>
+              ) : null}
+            </div>
           </aside>
-        </div>
-      )}
+        )}
+      </div>
     </main>
   );
 }
