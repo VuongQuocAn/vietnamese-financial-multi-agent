@@ -1,22 +1,23 @@
 # DACNTT · Kế hoạch phát triển web
 
-Bản bàn giao ngày 12/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển khai Codex local
+Bản bàn giao ngày 13/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển khai Codex local
 
 ## 1. Đọc đầu tiên khi mở phiên
 
 **Mục tiêu** là đưa trợ lý hỏi đáp báo cáo tài chính tiếng Việt từ bản Docker local lên web có thể dùng thực tế. Người dùng cần lần được từ từng kết luận về phép tính và nguồn gốc. Điểm nhận diện là các tác nhân có chuyển động riêng và không gian EF-EG dạng đám mây neuron 3D.
 
-**Goal hiện tại** — WEB-03 · DONE. Tiếp nối WEB-02 local `4bda2ec`. Xem [checkpoint](WEB-03.md), [quyết định](DECISIONS.md) và [kiểm kê skill](skills-manifest.json).
+**GITHUB-SYNC-02 · FinTrace trên main** tập hợp bốn Goal đã hoàn tất. Đọc [hướng dẫn chạy](../../README.md), [quyết định](DECISIONS.md), [checkpoint WEB-03](WEB-03.md) và [kiểm kê skill](skills-manifest.json). Khi tiếp quản, so SHA của `origin/main` với lần chạy [CI trên main](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/actions/workflows/ci.yml?query=branch%3Amain). Trạng thái CI gắn với từng commit.
 
-**Việc tiếp theo** — Owner xem walkthrough WEB-03 và giao WEB-04 nếu muốn tiếp tục. Chưa công khai dịch vụ.
+**Goal tiếp theo** là WEB-04, chưa triển khai. Chỉ bắt đầu khi Owner giao việc. Dịch vụ vẫn chạy cục bộ.
 
 | ID | Phạm vi | Trạng thái | Phụ thuộc |
 |---|---|---|---|
-| WEB-00 | Môi trường Codex, skill, kiểm thử và bàn giao | DONE | GITHUB-SYNC-01 · 2599384 |
-| WEB-01 | Thiết kế, giao diện chung, bộ icon động | DONE | WEB-00 và mốc GitHub bên dưới |
-| WEB-02 | Sơ đồ tác nhân, trả lời có thuyết minh, truy vết nguồn | DONE | WEB-01 |
-| WEB-03 | EF-EG dạng đám mây neuron | DONE | WEB-01, sự kiện và liên kết nguồn của WEB-02 |
-| WEB-04 | OCR Luna song song và đối chứng Gemini | TODO | Có thể làm backend song song nếu được giao riêng |
+| [WEB-00](WEB-00.md) · `2d328cf` | Môi trường Codex, skill, kiểm thử và bàn giao | DONE | GITHUB-SYNC-01 · 2599384 |
+| [WEB-01](WEB-01.md) · `3209e87` | Thiết kế, giao diện chung, bộ icon động | DONE | WEB-00 và mốc GitHub bên dưới |
+| [WEB-02](WEB-02.md) · `4bda2ec` | Sơ đồ tác nhân, trả lời có thuyết minh, truy vết nguồn | DONE | WEB-01 |
+| [WEB-03](WEB-03.md) · `fc82907` | EF-EG dạng đám mây neuron | DONE | WEB-01, sự kiện và liên kết nguồn của WEB-02 |
+| GITHUB-SYNC-02 | Tích hợp FinTrace vào main, README, ảnh demo và CI | DONE | WEB-00 đến WEB-03 |
+| WEB-04 | OCR Luna song song và đối chứng Gemini | TODO | GITHUB-SYNC-02 và yêu cầu mới của Owner |
 | WEB-05 | Tài khoản, dữ liệu nhiều người dùng và triển khai | TODO | Kiểm tích hợp các luồng đã chọn để phát hành |
 
 Lịch trên là kế hoạch. Chỉ thực thi Goal đang được giao. Tài liệu này không cấp quyền chi tiền, push, merge hoặc mở dịch vụ ra Internet.

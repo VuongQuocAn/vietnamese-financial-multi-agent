@@ -1,79 +1,121 @@
-# DACNTT — hỏi đáp báo cáo tài chính bằng EO
+# FinTrace
 
-## Chạy web demo bằng Docker
+**Hỏi đáp có dẫn nguồn trên báo cáo tài chính tiếng Việt**
 
-1. Mở **Docker Desktop** ở chế độ Linux containers. Clone repo, mở thư mục vừa clone và bấm đúp **CHAY_DEMO.bat**. Khi web sẵn sàng, trình duyệt tự mở. Bạn có thể xem 7 PDF, đồ thị EF-EG và hội thoại mẫu Vicem Bao bì Bút Sơn gồm 5 lượt mà chưa cần key.
-2. Để hỏi câu mới, bấm **CAU_HINH_API_KEY.bat**, nhập OpenAI key của bạn và chọn Lưu. Model mặc định là `gpt-4o-mini`. Nhập thêm Gemini key nếu muốn OCR PDF mới. Đợi lượt đang xử lý kết thúc rồi bấm lại **CHAY_DEMO.bat** để áp dụng key.
-3. Bấm **DUNG_DEMO.bat** để dừng. Docker giữ PDF đã thêm và lịch sử trong volume của project. Mở lại bằng **CHAY_DEMO.bat**.
+FinTrace giúp người đọc lần theo một con số từ câu trả lời đến ô dữ liệu nguồn và trang báo cáo gốc. Với câu hỏi so sánh doanh thu hai năm, bạn có thể xem các giá trị đầu vào, phép tính, trích dẫn và trang PDF gốc trong cùng phiên làm việc.
 
-```powershell
-git clone https://github.com/VuongQuocAn/vietnamese-financial-multi-agent.git
-cd vietnamese-financial-multi-agent
-.\CHAY_DEMO.bat
-```
+![Trang chủ FinTrace với sáu vai trò trong quy trình hỏi đáp](docs/web/images/landing.jpg)
 
-Máy chạy demo cần Docker Compose 2.24 trở lên và trình duyệt. Lần đầu cần Internet để build hai image, tải [kho truy xuất ViFinBench và LocalE5](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/releases/tag/eo-portable-assets-v1), [thư viện mẫu](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/releases/tag/eo-web-library-v1) và 7 PDF từ HNX. Backend kiểm SHA-256 trước khi dùng và dùng lại cache cho những lần sau.
+Đề tài DACNTT · **Khung đa tác nhân dựa trên yêu cầu bằng chứng cho hỏi đáp có dẫn nguồn trên báo cáo tài chính tiếng Việt.**
 
-Trên terminal, chạy `docker compose up -d --wait`, mở [web demo](http://127.0.0.1:3080) và dùng `docker compose down` để dừng. Nếu cổng 3080 bận, đặt `$env:DACNTT_PORT='3081'` trước khi chạy. Người dùng terminal có thể sao chép `.env.example` thành `.env`, điền key rồi chạy lại lệnh `up`.
+[Chạy thử](#chạy-thử-bằng-docker) · [Khám phá bản mẫu](#khám-phá-bản-mẫu) · [Kiến trúc](#kiến-trúc) · [Dữ liệu](#dữ-liệu-và-giới-hạn) · [Tài liệu kỹ thuật](docs/README.md)
 
-**Tự kiểm.** Đính kèm `BBS_2025.pdf` và hỏi “Theo báo cáo tài chính năm 2025 của Công ty Cổ phần Vicem Bao bì Bút Sơn, doanh thu thuần của công ty là bao nhiêu?”. Giá trị đối chiếu là **450.474.531.227 VND**, bảng B02, trang PDF 7. Khi chat mới không đính kèm PDF, hệ thống tìm trong 41 báo cáo ViFinBench và citation mở nguồn JSON.
+## Chạy thử bằng Docker
 
-## Pipeline và CLI nghiên cứu
-
-Pipeline từ bản benchmark `5e93724`: Coordinator → Evidence → Reasoning → Calculator khi cần → Verifier → Final có nguồn. Giữ prompt, guide MH/NR, routing, retrieval và tối đa một recovery. SH guide được lưu, chưa bật.
-
-Web và Docker mặc định dùng **Hybrid H**. H giữ Coordinator của A và dùng bộ thực thi nhiều đầu ra khi kế hoạch xác nhận có nhiều kết quả. Mỗi kết quả giữ phép tính, bằng chứng và trạng thái kiểm chứng riêng. Khi H trả `blocked`, hệ thống giữ kết quả đó. H có thể gọi thêm model và tốn nhiều hơn A.
-
-Để dùng **Runner A** trên web, đặt `DACNTT_WEB_RUNNER=langgraph` trong `.env`, chạy `docker compose up -d --wait` rồi kiểm tra trường `runner` ở [API health](http://127.0.0.1:3080/api/health). Đổi lại thành `hybrid` để dùng H. Mỗi lượt mới ghi `result.runner`. Các hội thoại mẫu đã lưu không được chạy lại.
-
-CLI và benchmark thông thường vẫn mặc định dùng A (`--runner langgraph`), độc lập với cấu hình web. Thêm `--runner hybrid` để chạy H trên cùng dữ liệu. Dùng `--runner classic` trên CLI khi cần đối chứng. Thí nghiệm NR `--paired-guide` dùng classic và ghi runner vào `batch-lock.json`. Hai vế chia sẻ EO và bằng chứng ban đầu, sau đó chạy riêng với guide công thức tắt và bật.
-
-## Cài và hỏi trên Windows PowerShell
-
-Cần Python 3.12 (hỗ trợ từ 3.11), Internet và API key OpenAI.
+Cần Git, Docker với Linux containers, Docker Compose từ 2.24 và Internet cho lần đầu. Trên Windows, mở Docker Desktop trước. Mỗi bản cài chạy cục bộ cho một người dùng.
 
 ```powershell
 git clone https://github.com/VuongQuocAn/vietnamese-financial-multi-agent.git
 Set-Location vietnamese-financial-multi-agent
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install ".[rag,dev,benchmark]"
-$env:OPENAI_API_KEY = '<điền key của bạn>'
-.\.venv\Scripts\python.exe scripts/run_agent_v2.py --question 'Cổ tức, lợi nhuận được chia ghi nhận trong doanh thu tài chính năm 2023 của Mĩ thuật và Truyền thông là bao nhiêu?' --workers 1 --budget 0.05
+Copy-Item .env.example .env
 ```
 
-CLI tự tải khoảng 155 MB, xác minh SHA-256 rồi dùng cache ở `%LOCALAPPDATA%\DACNTT\eo600-query-assets-v1` (máy khác: `~/.cache/DACNTT`). Cần khoảng 1 GB cho giải nén, thêm chỗ cho venv. Retrieval dùng E5 ONNX CPU. Lần sau kiểm tra và dùng lại cache. Đổi vị trí bằng `DACNTT_CACHE_DIR`. `--assets <root>` vẫn dùng bộ tài nguyên benchmark có sẵn và bỏ qua tải gói.
-
-Gói tài nguyên public: [GitHub Release eo-portable-assets-v1](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/releases/tag/eo-portable-assets-v1). CLI tải tự động qua URL Release mặc định; chỉ cần điền key như quickstart. Gói 154.834.069 byte có SHA-256 `6ef83e21ba120e200a45c9940d0c6e93b366b92f270ee091c88c8045803f3431`. Tải lỗi/checksum sai không tạo READY; chạy lại để tải mới. Gói không có Gold, QA, PDF hoặc hồ sơ chấm điểm. Hai CLI dùng chung cache được phối hợp bằng khóa theo phiên bản.
-
-Ví dụ từ trace đối chứng: `Cổ tức, lợi nhuận được chia ... năm 2023 ... 90.000.000 VND. [1]`. Citation trong `qa/result.json` trỏ đến `ADC_2023`, trang 27, dòng doanh thu tài chính. Đây là nguồn JSON, chưa xác minh lại ảnh PDF.
-
-## Cấu hình và output
-
-Mặc định chỉ cần `OPENAI_API_KEY`. Có thể dùng `.env` tại gốc source. Hai biến tùy chọn:
-
-- `DACNTT_LLM_MODEL`: mặc định `gpt-4o-mini`.
-- `OPENAI_BASE_URL`: mặc định `https://api.openai.com/v1`, HTTPS Chat Completions tương thích structured outputs.
-
-Model thay thế phải hỗ trợ schema hiện hành. Khi chưa có đơn giá model/provider, vẫn ghi token và model thực tế; USD là `null`/unknown và không thể kiểm soát trần USD. Cấu hình mặc định tính cached input và kiểm ngân sách trước request.
-
-Output mặc định: `artifacts/evidence/AGENT-V2-05-LIVE/<run-id>/`. `qa/result.json` chứa Final, citation, proof, trạng thái, usage; các `*-request.json`/`*-response.json` lưu raw đã loại bí mật. `--output` nhận thư mục mới. Final có thể partial/BLOCKED khi thiếu bằng chứng; lỗi kỹ thuật/schema hiện ở terminal và lưu hồ sơ.
-
-## Manifest
-
-Tạo `batch.json`: `{"selected":[{"id":"example-01","type":"SH","question":"Cổ tức, lợi nhuận được chia ghi nhận trong doanh thu tài chính năm 2023 của Mĩ thuật và Truyền thông là bao nhiêu?"}]}`.
+**Bạn có thể xem demo mà không cần API key.** Để hỏi câu mới, mở `.env` trong trình soạn thảo và điền `OPENAI_API_KEY`. Chỉ cần `GEMINI_API_KEY` nếu muốn OCR tài liệu mới. Các thao tác gọi nhà cung cấp có thể phát sinh phí. Giữ tệp này trên máy của bạn.
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/run_agent_v2.py --manifest batch.json --workers 1 --budget 0.10
+docker compose up -d --build --wait
 ```
 
-Hai chế độ dùng chung runtime. Manifest tối đa 90 ID duy nhất; Coordinator tự route. `--budget` nhận số USD thuần, ví dụ `0.05`. Giữ guide mặc định để tương ứng benchmark; paired/pilot là công cụ nghiên cứu lịch sử.
+Mở [FinTrace](http://127.0.0.1:3080) khi hai dịch vụ đã sẵn sàng. Kiểm tra [trạng thái API](http://127.0.0.1:3080/api/health) nếu cần. Lần đầu backend tải mô hình truy xuất, chỉ mục, thư viện demo và PDF. Có thể xem tiến độ bằng `docker compose logs -f backend`.
 
-## Tài liệu và kiểm thử
+| Thao tác | Cách làm |
+|---|---|
+| Cổng 3080 đã dùng | Đặt `$env:DACNTT_PORT = '3081'` trước khi chạy và mở cổng 3081 |
+| Đổi cấu hình | Lưu `.env` rồi chạy `docker compose up -d --wait` |
+| Dừng và giữ dữ liệu | `docker compose down` giữ volume thư viện và tài nguyên |
+| Dùng Windows bằng chuột | Mở `CHAY_DEMO.bat`. Để đổi key, dùng `CAU_HINH_API_KEY.bat` rồi chạy lại. Dừng bằng `DUNG_DEMO.bat` |
 
-[Pipeline/module/dữ liệu/đánh giá](docs/README.md). [Rubric SH/NR/MH](docs/Huong_dan_cham_diem_SH_NR_MH.md). Freeze record: `configs/eo-frozen-release.json`. Đây chưa phải kết quả benchmark mới.
+## Khám phá bản mẫu
+
+### 1. Đọc câu trả lời
+
+Chọn **Mở trợ lý**, mở phiên mẫu của Vicem Bao bì Bút Sơn. Chọn lượt so sánh doanh thu thuần 2025 và 2024. Chuyển giữa **Ngắn gọn**, **Tiêu chuẩn** và **Chi tiết** để xem kết quả, phép tính và từng yêu cầu bằng chứng.
+
+![Hội thoại mẫu với số liệu hai kỳ, công thức và chỉ số nguồn](docs/web/images/chat.jpg)
+
+### 2. Phát lại luồng tác nhân
+
+Chọn **Sơ đồ tác nhân** trong hội thoại để xem **Visual Multi-Agent**. Chọn một bước hoặc dùng nút phát lại để theo dõi tác nhân nào nhận yêu cầu, tìm nguồn, tính toán và kiểm chứng. Replay đọc sự kiện đã lưu, không gửi lại câu hỏi đến mô hình.
+
+![Agent Flow đang dừng ở bước kiểm chứng](docs/web/images/agent-flow.jpg)
+
+### 3. Đối chiếu số liệu
+
+Bấm chỉ số nguồn bên cạnh một giá trị. **Evidence Viewer** hiển thị dòng và cột OCR, đồng thời mở đúng trang nếu có PDF. Ở mẫu BBS, bảng B02 trang 7 ghi 450.474.531.227 VND cho năm 2025 và 355.507.372.286 VND cho năm 2024. Chọn nguồn còn lại để so sánh ngay trên cùng trang.
+
+![Đối chiếu ô doanh thu trong Evidence Viewer và báo cáo gốc](docs/web/images/evidence.jpg)
+
+### 4. Khám phá Neural Cloud 3D
+
+Mở **Đồ thị EF-EG** từ thanh điều hướng để xem toàn kho. Chọn doanh nghiệp, báo cáo, rồi chọn phần, bảng hoặc văn bản. Tìm theo mã, năm hoặc tên chỉ tiêu. Kéo để xoay, cuộn để thu phóng. Có danh sách thay thế khi WebGL không khả dụng.
+
+![Toàn cảnh các cụm doanh nghiệp và báo cáo trong Neural Cloud 3D](docs/web/images/neural-cloud.jpg)
+
+Từ Evidence Viewer, chọn **Khám phá EF-EG** để đi thẳng tới vị trí đã trích dẫn. **Đường lập luận** phân biệt toán hạng của Calculator và nguồn của kết luận đã xác minh. Các liên kết này lấy từ dữ liệu công bố của lượt hỏi. Chúng không mô tả mọi bước duyệt đồ thị của tác nhân.
+
+![Hai ô doanh thu liên kết với phép tính và kết luận đã xác minh](docs/web/images/reasoning.jpg)
+
+## Kiến trúc
+
+Một chỉ tiêu có thể xuất hiện ở nhiều cột hoặc bảng với cùng giá trị. FinTrace giữ định danh tài liệu, phiên dữ liệu, trang và vị trí nguồn để phân biệt các ô. **Evidence Obligations (EO)** mô tả bằng chứng cần có cho từng phần của câu trả lời. **Đồ thị bằng chứng EF-EG** tổ chức liên kết giữa văn bản, bảng, dữ kiện và vị trí nguồn.
+
+```mermaid
+flowchart LR
+    Q[Câu hỏi] --> C[Coordinator]
+    C -->|Yêu cầu bằng chứng| E[Evidence]
+    S[(Chỉ mục truy xuất và EF-EG)] --> E
+    E --> R[Reasoning]
+    R -->|Cần tính toán| K[Calculator]
+    K --> V[Verifier]
+    R -->|Kết luận trực tiếp| V
+    V -->|Đã xác minh| F[Final và trích dẫn]
+```
+
+- **Hybrid H** mặc định trên Web/API. Khi kế hoạch cần nhiều kết quả, H giữ riêng bằng chứng, phép tính và trạng thái kiểm chứng cho từng đầu ra. Nếu H trả `blocked`, hệ thống không tự chuyển sang Runner A.
+- **Runner A** là mặc định của CLI và benchmark thông thường. Đặt `DACNTT_WEB_RUNNER=langgraph` nếu muốn chọn A trên web. Đặt lại `hybrid` để dùng H. Kiểm tra trường `runner` trong API health.
+- **Giao diện** dùng Next.js, React, TypeScript và Three.js/WebGL2. Trình duyệt nhận tiến trình qua SSE. API `/api/cloud` trả từng vùng theo nhu cầu. Tổng quan hiển thị quan hệ chứa. Các cạnh nghiệp vụ gốc nằm ở vùng bằng chứng. Hạt sáng mờ chỉ dùng để trang trí.
+- **Máy chủ** dùng Python, FastAPI, LangGraph, SQLite và LocalE5 chạy trên CPU qua ONNX Runtime. Sau khi bắt đầu truy vấn toàn kho, chỉ mục trực quan hóa được tạo trong nền. Số đếm có thể tạm thời chưa đủ trong lúc lập chỉ mục.
+
+## Dữ liệu và giới hạn
+
+| Nguồn | Phạm vi |
+|---|---|
+| [Tài nguyên truy xuất ViFinBench và LocalE5](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/releases/tag/eo-portable-assets-v1) | 41 báo cáo của 15 doanh nghiệp. Nguồn nghiên cứu dùng JSON/OCR, có thể thiếu trang hoặc PDF gốc |
+| [Thư viện demo](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/releases/tag/eo-web-library-v1) | 7 PDF tải từ HNX và 5 lượt hội thoại mẫu đã lưu |
+| Đồ thị của bộ demo ban đầu | 48 báo cáo, 45 phiên dữ liệu sau khi loại trùng, 146.953 nút và 553.788 cạnh EF-EG |
+
+Lần đầu cần truy cập GitHub Releases và HNX. Backend xác minh SHA-256 theo [manifest truy xuất](src/core/runtime-assets.json) và [danh sách PDF](configs/web-library.json). Nếu tải lỗi, kiểm tra kết nối và log rồi chạy lại. Docker giữ cache và dữ liệu phiên trong hai volume riêng. Không cần cài Codex, Python hay Node.js trên máy để chạy bằng Docker.
+
+Khi tạo hội thoại mới, dùng **Chọn tài liệu** để đính kèm báo cáo cụ thể. Nếu không đính kèm, hệ thống tra cứu trong bộ báo cáo nghiên cứu. Đối với PDF mới, cần xử lý OCR và chuẩn bị đồ thị trước khi xem nguồn tương ứng.
+
+Bản local chưa có cách ly tài khoản. Không mở cổng demo ra Internet. Dữ liệu OCR có thể sai hoặc thiếu. Câu trả lời có thể chỉ hoàn thành một phần hoặc bị chặn khi thiếu bằng chứng. Hãy đối chiếu số liệu quan trọng với tài liệu gốc. Các ví dụ và replay minh họa cách hệ thống hoạt động, không phải ước lượng độ chính xác chung.
+
+## Phát triển và nghiên cứu
+
+- [Hướng dẫn CLI, cấu hình model và manifest](docs/fintrace-cli.md)
+- [Kế hoạch web và mốc bàn giao](docs/web/PLAN.md) · [Quyết định kỹ thuật](docs/web/DECISIONS.md) · [Checkpoint Neural Cloud](docs/web/WEB-03.md)
+- [Rubric SH, NR và MH](docs/Huong_dan_cham_diem_SH_NR_MH.md) · [GitHub Actions](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/actions)
+
+Chạy kiểm thử cục bộ từ gốc repo với Python 3.12 trong môi trường ảo và Node.js 24. Kiểm thử đơn vị không cần key thật.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/unit
+python -m pip install -e ".[rag,dev,benchmark]"
+python -m ruff check src tests/unit/test_answer_reading.py tests/unit/test_cloud.py tests/unit/test_web_observation.py
+python -m pytest tests/unit
+Set-Location web
+npm ci
+node --test tests/*.test.mjs
+npm run typecheck
+npm run lint
+npm run build
 ```
-
-Không đưa API key, cache, corpus hay raw trace vào Git.

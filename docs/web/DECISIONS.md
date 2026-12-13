@@ -34,3 +34,11 @@ Chọn sợi cong của A, giữ cụm ổn định khi chọn như B và giãn 
 Dùng chỉ mục SQLite tạm và cache 3 phân vùng tại server. Mở ngay tổng quan với số tạm khi chưa xong. Trên frontend, chỉ tính nhóm tổng hợp khi có dữ liệu. Báo cáo có OCR nhưng chưa có EF-EG cần chọn chuẩn bị cho đúng lần xử lý. Dùng lại đường lập chỉ mục cũ, tránh tạo tài sản QA từ truy vấn đọc.
 
 Overlay đọc `answer_reading` đã phát hành và vị trí nguồn. Phép tính và kết luận là hai loại nút riêng. Thiếu ledger thì không gắn xác minh cho nội dung cũ. Giữ điều hướng về đúng hội thoại. Không tác động runner, thuật toán QA hoặc bằng chứng gốc.
+
+## 13/12/2026 · DACNTT-GITHUB-SYNC-02 · FinTrace
+
+- Owner cho phép đồng bộ trực tiếp lên `main` cho riêng đợt này. Lịch sử nối tiếp từ `2599384` qua WEB-00 `2d328cf`, WEB-01 `3209e87`, WEB-02 `4bda2ec` đến WEB-03 `101f896` và bàn giao `fc82907`. Tích hợp fast-forward để giữ các mốc, không đưa nhánh QA V2 vào bản web.
+- Web/API giữ Hybrid H, CLI và benchmark cũ dùng Runner A. Khi H bị chặn, hệ thống giữ trạng thái đó. Không đổi thuật toán QA, bộ tính toán, bộ kiểm chứng hay trình tạo EF-EG.
+- [README](../../README.md) hướng dẫn chạy Docker, xem lại hội thoại mẫu và truy nguồn. Giữ [CLI nghiên cứu](../fintrace-cli.md) riêng. Máy mới lấy tài nguyên từ GitHub Releases và HNX. Chỉ mục Neural Cloud được tạo từ dữ liệu có sẵn khi mở đồ thị. Không cần thư mục nghiên cứu hay skill để chạy.
+- [CI](../../.github/workflows/ci.yml) giữ kiểm thử Python và CLI, thêm Ruff cho `src` cùng các test web mới, kiểm thử Node, typecheck, ESLint và build. Kiểm tra Docker và trình duyệt dùng dữ liệu demo cùng replay, không đánh giá độ chính xác của câu hỏi mới. Khi bàn giao, tra [kết quả theo SHA](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/actions/workflows/ci.yml?query=branch%3Amain).
+- WEB-00, WEB-01, WEB-02 và WEB-03 đã hoàn tất. WEB-04 là Goal kế tiếp, chưa bắt đầu. Không triển khai dịch vụ công khai trong lần đồng bộ này.
