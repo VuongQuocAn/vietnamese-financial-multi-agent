@@ -24,3 +24,13 @@
 - Chọn bố cục luồng có hướng của A, kết hợp hiệu ứng truyền tín hiệu từ B. SVG và CSS riêng cho số vai trò giới hạn. Ánh sáng theo bước, quan hệ phụ thuộc đọc từ dữ liệu. Cạnh dự kiến không chứng minh đã chạy. Thời gian phát lại là minh họa.
 - Thêm reading khi đọc lượt. Website dùng chế độ Tiêu chuẩn với dữ liệu đã duyệt và bảng đối chiếu khi có. Ngừng tự gọi mô hình để viết lại sau Final và ngừng hỏi trạng thái định kỳ. Giữ POST /presentation cho khách yêu cầu riêng và giữ nguyên bản ghi cũ. GET không ghi dữ liệu.
 - Dùng lại React-PDF. PDF định vị tới trang. Khi xác định được dòng hoặc ô, tô trực tiếp trên trích đoạn OCR. Không nội suy tọa độ. Liên kết EF-EG giữ phạm vi lượt, lần xử lý và vị trí nguồn.
+
+## WEB-03 · Phạm vi và danh tính
+
+Mở mặc định ở cấp kho. Tổng EF-EG khử trùng theo tài liệu và snapshot. Giữ riêng từng bản truy cập và lần xử lý để đi đúng PDF. Tách lớp chứa, quan hệ nguồn, phép tính đã ghi và hạt nền. Chỉ gắn trích dẫn theo định danh chính xác. Giữ nguyên QA, Hybrid H và nguồn gốc EF-EG.
+
+Chọn sợi cong của A, giữ cụm ổn định khi chọn như B và giãn theo topology cục bộ như C. Giữ WebGL2, OrbitControls và shader theo lô. Bố cục dọc đổi hướng khi viewport hẹp. Mở danh sách khi không có WebGL và thử lại sau mất context. Không thêm gói runtime.
+
+Dùng chỉ mục SQLite tạm và cache 3 phân vùng tại server. Mở ngay tổng quan với số tạm khi chưa xong. Trên frontend, chỉ tính nhóm tổng hợp khi có dữ liệu. Báo cáo có OCR nhưng chưa có EF-EG cần chọn chuẩn bị cho đúng lần xử lý. Dùng lại đường lập chỉ mục cũ, tránh tạo tài sản QA từ truy vấn đọc.
+
+Overlay đọc `answer_reading` đã phát hành và vị trí nguồn. Phép tính và kết luận là hai loại nút riêng. Thiếu ledger thì không gắn xác minh cho nội dung cũ. Giữ điều hướng về đúng hội thoại. Không tác động runner, thuật toán QA hoặc bằng chứng gốc.

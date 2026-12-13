@@ -6,16 +6,16 @@ Bản bàn giao ngày 12/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 
 **Mục tiêu** là đưa trợ lý hỏi đáp báo cáo tài chính tiếng Việt từ bản Docker local lên web có thể dùng thực tế. Người dùng cần lần được từ từng kết luận về phép tính và nguồn gốc. Điểm nhận diện là các tác nhân có chuyển động riêng và không gian EF-EG dạng đám mây neuron 3D.
 
-**Goal hiện tại** — WEB-02 · DONE. Tiếp nối WEB-01 local `3209e87`. Chưa công khai dịch vụ. Xem [checkpoint](WEB-02.md), [quyết định](DECISIONS.md) và [kiểm kê skill](skills-manifest.json).
+**Goal hiện tại** — WEB-03 · DONE. Tiếp nối WEB-02 local `4bda2ec`. Xem [checkpoint](WEB-03.md), [quyết định](DECISIONS.md) và [kiểm kê skill](skills-manifest.json).
 
-**Việc tiếp theo** — Owner xem video replay và ví dụ bàn giao WEB-02. WEB-03 chưa bắt đầu. FinTrace là tên tạm tại web/lib/brand.ts. Trang chủ /, hội thoại /chat, giữ liên kết cũ. Sơ đồ, ba mức trả lời và trình đọc bằng chứng đã tích hợp ở `55d5151`.
+**Việc tiếp theo** — Owner xem walkthrough WEB-03 và giao WEB-04 nếu muốn tiếp tục. Chưa công khai dịch vụ.
 
 | ID | Phạm vi | Trạng thái | Phụ thuộc |
 |---|---|---|---|
 | WEB-00 | Môi trường Codex, skill, kiểm thử và bàn giao | DONE | GITHUB-SYNC-01 · 2599384 |
 | WEB-01 | Thiết kế, giao diện chung, bộ icon động | DONE | WEB-00 và mốc GitHub bên dưới |
 | WEB-02 | Sơ đồ tác nhân, trả lời có thuyết minh, truy vết nguồn | DONE | WEB-01 |
-| WEB-03 | EF-EG dạng đám mây neuron | TODO | WEB-01, sự kiện và liên kết nguồn của WEB-02 |
+| WEB-03 | EF-EG dạng đám mây neuron | DONE | WEB-01, sự kiện và liên kết nguồn của WEB-02 |
 | WEB-04 | OCR Luna song song và đối chứng Gemini | TODO | Có thể làm backend song song nếu được giao riêng |
 | WEB-05 | Tài khoản, dữ liệu nhiều người dùng và triển khai | TODO | Kiểm tích hợp các luồng đã chọn để phát hành |
 
@@ -69,9 +69,9 @@ Kiểm kê, chọn và kiểm thử skill, khôi phục ngữ cảnh độc lậ
 ### WEB-03 · EF-EG Neural Cloud 3D
 
 - Owner yêu cầu mở được đồ thị toàn cảnh ngay, không bắt chọn từng trang. Universe View bao quát kho doanh nghiệp và báo cáo, Company View theo doanh nghiệp, Report View hiển thị toàn bộ cấu trúc báo cáo, Evidence View tới bằng chứng chi tiết.
-- Neural Cloud 3D dùng progressive loading, level of detail, cluster-based visualization và reasoning path visualization dựa trên trace đã ghi. Chỉ triển khai khi được giao WEB-03.
+- Neural Cloud 3D dùng progressive loading, level of detail, cluster-based visualization và reasoning path visualization dựa trên trace đã ghi. Đã tích hợp ở `101f896`. Xem [bàn giao](WEB-03.md).
 
-- Tái sử dụng Three.js và API graph hiện có. Tạo chiều sâu, cụm neuron, cạnh mảnh, ánh sáng có chọn lọc, camera chuyển tiêu điểm mượt và nhãn theo mức zoom. Giữ chế độ đọc bảng nguồn.
+- Giữ Three.js và API cũ, bổ sung truy vấn phân cấp `/api/cloud`. Tạo chiều sâu, cụm neuron, cạnh mảnh, ánh sáng có chọn lọc, camera chuyển tiêu điểm mượt và nhãn theo mức zoom. Giữ chế độ đọc bảng nguồn.
 - Toàn cảnh gom nhóm doanh nghiệp và báo cáo. Khám phá cho phép mở rộng lân cận, lọc, chọn node và xem PDF. Chế độ theo câu hỏi chỉ tô sáng đường bằng chứng thực sự được ghi nhận. Phân biệt nhóm trình bày với quan hệ nghiệp vụ. Không tạo cạnh giả.
 - Tải theo vùng và mức chi tiết, giới hạn số nhãn và đối tượng, tạm dừng khi tab ẩn. Có chế độ nhẹ và danh sách thay thế cho thiết bị yếu hoặc thiếu WebGL.
 - Nghiệm thu bằng video thao tác, số node/cạnh thật được vẽ, thời gian tải, FPS và bộ nhớ trên thiết bị ghi rõ. Kiểm chuyển báo cáo, quay lại nguồn và giải phóng tài nguyên.
