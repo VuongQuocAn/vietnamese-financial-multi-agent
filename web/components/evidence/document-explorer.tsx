@@ -4,8 +4,8 @@ import { ReportActions } from "../report-actions";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { api, type Document } from "@/lib/documents";
-import { validSourcePage } from "@/lib/evidence";
+import { api, canAsk, type Document } from "@/lib/documents";
+import { type PdfLocation } from "@/lib/evidence";
 import { PdfViewer } from "./pdf-viewer";
 import { FinancialEvidence } from "./financial-evidence";
 import { SourceDetails, type EvidenceSelection } from "./source-details";
@@ -39,6 +39,11 @@ export function DocumentExplorer({ documentId }: { documentId: string }) {
   );
   const [refresh, setRefresh] = useState(0);
   const [selection, setSelection] = useState<EvidenceSelection | null>(null);
+  const [sourceAnchor, setSourceAnchor] = useState<{
+    attempt: string;
+    page: number;
+    location?: PdfLocation;
+  }>();
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const params = useSearchParams();
   const pathname = usePathname();
@@ -64,6 +69,7 @@ export function DocumentExplorer({ documentId }: { documentId: string }) {
       const query = new URLSearchParams(window.location.search);
       if (query.get("page") === String(next)) return;
       setSelection(null);
+      setSourceAnchor(undefined);
       query.set("page", String(next));
       window.history.replaceState(null, "", `${pathname}?${query}`);
     },
@@ -155,7 +161,8 @@ export function DocumentExplorer({ documentId }: { documentId: string }) {
         )}
         {attemptId &&
           doc &&
-          (pinned || ["completed", "partial"].includes(doc.state)) && (
+          ((pinned && pinned !== doc.latest_result?.attempt_id) ||
+            canAsk(doc)) && (
             <ReportActions
               id={documentId}
               attempt={attemptId}
@@ -215,6 +222,14 @@ export function DocumentExplorer({ documentId }: { documentId: string }) {
             <PdfViewer
               documentId={documentId}
               page={page}
+              location={
+                visibleSelection?.item.sources.find((s) => s.pdf_page === page)
+                  ?.location ??
+                (sourceAnchor?.page === page &&
+                sourceAnchor.attempt === attemptId
+                  ? sourceAnchor.location
+                  : undefined)
+              }
               onPageChange={changePage}
             />
           </section>
@@ -284,18 +299,16 @@ export function DocumentExplorer({ documentId }: { documentId: string }) {
                 documentId={documentId}
                 attemptId={attemptId}
                 page={page}
-                onOpenPage={() =>
-                  document.querySelector<HTMLElement>(".pdf-viewer")?.focus()
-                }
+                onOpenPage={(location) => {
+                  setSelection(null);
+                  setSourceAnchor({ attempt: attemptId, page, location });
+                  document.querySelector<HTMLElement>(".pdf-viewer")?.focus();
+                }}
                 metadataRevision={doc.metadata_revision}
                 selection={visibleSelection}
                 onSelect={(next) => {
+                  setSourceAnchor(undefined);
                   setSelection(next);
-                  const source = next.item.sources.find(
-                    (s) => s.pdf_page === page,
-                  );
-                  if (source && validSourcePage(source.pdf_page))
-                    changePage(source.pdf_page);
                 }}
               />
             ) : (

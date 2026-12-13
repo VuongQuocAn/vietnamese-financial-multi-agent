@@ -3,7 +3,9 @@
 import hashlib
 import json
 import os
+import re
 import stat
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
@@ -82,12 +84,24 @@ class DocumentStore:
         with self.lock:
             document["updated_at"] = now()
             path = safe_path(self.root, "documents", document["id"], "document.json")
-            atomic_json(path, document)
+            # Windows can deny replace while an external reader briefly holds the file.
+            for delay in (0.025, 0.075, 0.2, None):
+                try:
+                    atomic_json(path, document)
+                    break
+                except PermissionError:
+                    if delay is None:
+                        raise
+                    time.sleep(delay)
 
     def identifiers(self):
         for path in safe_path(self.root, "documents").iterdir():
             try:
-                if UUID(path.name).version == 4 and path.is_dir():
+                if (
+                    UUID(path.name).version == 4
+                    and path.is_dir()
+                    and (path / "document.json").is_file()
+                ):
                     yield path.name
             except ValueError:
                 continue
@@ -152,6 +166,8 @@ class DocumentStore:
             created_at=now(),
             updated_at=now(),
             state="uploaded",
+            stage="uploaded",
+            qa_ready=False,
             metadata_revision=0,
             runtime_identity=dict(symbol=f"document:{identifier}", year=None),
             metadata=dict(
@@ -180,12 +196,24 @@ class DocumentStore:
                 fail(409, "metadata_revision_conflict", "Thông tin đã thay đổi. Hãy tải lại.")
             if doc["job"] and doc["job"]["state"] in ("queued", "processing"):
                 fail(409, "job_active", "Đợi nhận diện metadata hoàn tất trước khi sửa.")
+            if any(p.get("sending") or p["state"] == "uncertain" for p in doc.get("pages", [])):
+                fail(
+                    409, "unknown_cost", "Cần đối chiếu trang bị gián đoạn trước khi sửa tài liệu."
+                )
+            if values.stock_ticker:
+                values.stock_ticker = values.stock_ticker.strip().upper()
             if confirmed and (
-                not values.company_name
+                (values.stock_ticker and not re.fullmatch("[A-Z0-9]{2,10}", values.stock_ticker))
+                or not 2000 <= (values.reporting_year or 0) <= 2099
+                or not values.company_name
                 or not values.company_name.strip()
                 or values.reporting_year is None
             ):
-                fail(422, "metadata_required", "Xác nhận cần tên công ty và năm hợp lệ.")
+                fail(
+                    422,
+                    "metadata_required",
+                    "Kiểm tra tên công ty, mã chứng khoán (nếu có) và năm báo cáo (2000–2099).",
+                )
             metadata = doc["metadata"]
             updated = values.model_dump(mode="json")
             for field, value in updated.items():
@@ -205,6 +233,7 @@ class DocumentStore:
             )
             doc["metadata_revision"] += 1
             doc["state"] = "ready" if confirmed else "needs_metadata"
+            doc.update(stage="uploaded" if confirmed else "needs_confirmation", qa_ready=False)
             doc["runtime_identity"]["year"] = str(values.reporting_year) if confirmed else None
             doc["latest_result"] = None
             self.save(doc)

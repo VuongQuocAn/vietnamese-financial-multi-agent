@@ -11,16 +11,44 @@ from .extraction_sessions import read_result
 from .report_assets import report_assets
 
 
+def sync_attachment(store, doc):
+    """Refresh active selections only. Historical runs retain their original pins."""
+    if "stage" not in doc:
+        return
+    key = doc["id"]
+    if not store.db.execute("SELECT 1 FROM attachments WHERE document=?", (key,)).fetchone():
+        # A report opened by immutable attempt URL has its own explicit scope.
+        return
+    if doc["qa_ready"]:
+        idx = doc["_index"]
+        attempt = doc["latest_result"]["attempt_id"]
+        stage, filing, coverage = "ready", idx["filing"], json.dumps(idx["coverage"])
+    else:
+        attempt, stage, filing, coverage = None, "waiting", None, None
+    store.db.execute(
+        "UPDATE attachments SET stage=?,attempt=?,filing=?,coverage=?,error=NULL WHERE document=? AND (stage IS NOT ? OR attempt IS NOT ?)",
+        (stage, attempt, filing, coverage, key, stage, attempt),
+    )
+    store.db.execute(
+        "UPDATE report_sessions SET attempt=?,filing=? WHERE document=? AND NOT EXISTS (SELECT 1 FROM pinned_sessions p WHERE p.session=report_sessions.session AND p.document=report_sessions.document) AND attempt IS NOT ?",
+        (attempt, filing, key, attempt),
+    )
+
+
 def advance_attachments(demo, documents):
     store = demo.store
     with store.lock:
-        rows = store.db.execute(
-            "SELECT document FROM attachments WHERE stage IN ('waiting','indexing')"
-        ).fetchall()
+        rows = store.db.execute("SELECT document,stage FROM attachments").fetchall()
     for entry in rows:
         document = entry["document"]
         try:
             doc = documents.store.load(document)
+            if "stage" in doc:
+                with store.lock, store.db, documents.store.lock:
+                    sync_attachment(store, documents.store.load(document))
+                continue
+            if entry["stage"] not in ("waiting", "indexing"):
+                continue
             if doc["state"] == "ready":
                 documents.jobs.submit(document, doc["metadata_revision"], str(uuid4()), "extract")
                 continue
@@ -33,9 +61,6 @@ def advance_attachments(demo, documents):
                 for p in result["inventory"]
                 if p["statement_type"] == "B09" or p["classification"] == "notes"
             }
-            if notes and "notes" not in result:
-                documents.jobs.submit(document, doc["metadata_revision"], str(uuid4()), "extract")
-                continue
             with store.lock, store.db:
                 store.db.execute(
                     "UPDATE attachments SET stage='indexing',attempt=? WHERE document=?",
@@ -79,7 +104,7 @@ def advance_attachments(demo, documents):
                     (filing, json.dumps(coverage), document),
                 )
                 store.db.execute(
-                    "UPDATE report_sessions SET attempt=?,filing=? WHERE document=?",
+                    "UPDATE report_sessions SET attempt=?,filing=? WHERE document=? AND NOT EXISTS (SELECT 1 FROM pinned_sessions p WHERE p.session=report_sessions.session AND p.document=report_sessions.document)",
                     (attempt, filing, document),
                 )
         except DocumentError as exc:
@@ -97,14 +122,22 @@ def advance_attachments(demo, documents):
                     (f"Không mở được EF-EG/chỉ mục ({type(exc).__name__}).", document),
                 )
     # Claim once after the index transaction. Only this worker dispatches waiting turns.
-    with store.lock, store.db:
+    with store.lock, store.db, documents.store.lock:
         pending = store.db.execute(
             "SELECT r.id,a.attempt,a.filing FROM runs r JOIN attachments a ON r.document=a.document WHERE r.state='waiting_document' AND a.stage='ready'"
         ).fetchall()
+        accepted = []
         for r in pending:
+            target = store.run(r["id"])["document"]
+            current = documents.store.load(target)
+            if "stage" in current and (
+                not current["qa_ready"] or current["latest_result"]["attempt_id"] != r["attempt"]
+            ):
+                continue
+            accepted.append(r)
             store.db.execute(
                 "UPDATE runs SET state='queued',attempt=?,filing=? WHERE id=?",
                 (r["attempt"], r["filing"], r["id"]),
             )
-    for r in pending:
+    for r in accepted:
         demo.pool.submit(demo.execute, store.run(r["id"]))

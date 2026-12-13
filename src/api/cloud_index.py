@@ -1,6 +1,7 @@
 """Read-only EF-EG projection. Keeps source identities and original directed edges."""
 
 import json
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property
@@ -30,6 +31,31 @@ class Report:
     refined: Path
     revision: str
     summary: dict
+
+
+def source_location(page, pointer):
+    """Only observed, normalized display coordinates for this exact page and pointer."""
+    box = page.get("coordinates", {}).get(pointer)
+    if (
+        not isinstance(box, list)
+        or len(box) != 4
+        or not all(type(v) in (int, float) for v in box)
+        or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1)
+    ):
+        return None
+    if not re.fullmatch(
+        r"/blocks/[0-9]+/(text|table(?:/columns/[0-9]+|/rows/[0-9]+(?:/[0-9]+)?)?)", pointer
+    ):
+        return None
+    if pointer.endswith("/text"):
+        level = "block"
+    elif pointer.endswith("/table"):
+        level = "table"
+    elif pointer.rsplit("/", 2)[1] == "rows":
+        level = "row"
+    else:
+        level = "cell"
+    return dict(bbox=box, level=level, geometry=page.get("geometry", {}))
 
 
 def section_of(page, pin):
@@ -240,6 +266,8 @@ class Partition:
         source = self.pages[page]
         value = resolve_pointer(source, pointer)
         detail = dict(page=page, pointer=pointer)
+        if location := source_location(source, pointer):
+            detail["location"] = location
         parts = pointer.split("/")
         if not isinstance(value, dict):
             detail["value"] = str(value)

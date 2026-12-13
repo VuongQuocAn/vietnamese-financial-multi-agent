@@ -1,8 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { FileText, X } from "lucide-react";
 import { MetadataForm } from "./metadata-review";
-import { api, type Document, stateLabels } from "@/lib/documents";
+import {
+  api,
+  canAsk,
+  pageProgress,
+  processingLabel,
+  type Document,
+  stateLabels,
+} from "@/lib/documents";
 
 type Info = {
   stage?: string;
@@ -64,11 +72,15 @@ export default function Attachment({
   number,
   onRemove,
   removeDisabled,
+  session,
+  onStatus,
 }: {
   id: string;
   number: number;
   onRemove: () => void;
   removeDisabled: boolean;
+  session: string;
+  onStatus: (id: string, message: string) => void;
 }) {
   const [doc, setDoc] = useState<(Document & { created_at: string }) | null>(
     null,
@@ -91,8 +103,22 @@ export default function Attachment({
         setDoc(d);
         setInfo(a);
         setError("");
-        if (a.stage === "ready" || (!a.stage && d.state === "completed"))
+        if (d.stage) {
+          const { done } = pageProgress(d.pages);
+          const label = processingLabel(d);
+          onStatus(
+            id,
+            d.stage === "processing" && d.pages?.length
+              ? label + " " + done + "/" + d.page_count
+              : label,
+          );
+          if (canAsk(d) && (!a.stage || a.stage === "ready")) return;
+        } else if (
+          a.stage === "ready" ||
+          (!a.stage && d.state === "completed")
+        ) {
           return;
+        }
       } catch (e) {
         if (!live) return;
         setError((e as Error).message);
@@ -104,7 +130,7 @@ export default function Attachment({
       live = false;
       clearTimeout(timer);
     };
-  }, [id, tick]);
+  }, [id, tick, onStatus]);
   const job = doc?.job as
     | (NonNullable<Document["job"]> & {
         started_at?: string;
@@ -120,10 +146,12 @@ export default function Attachment({
         })
       | undefined,
     discovery = progress?.discovery;
-  const waiting =
-    doc?.state === "needs_metadata" ||
-    (doc?.state === "failed" && job?.operation === "preflight");
-  const done = info.stage === "ready";
+  const waiting = doc?.stage
+    ? doc.stage === "needs_confirmation"
+    : doc?.state === "needs_metadata" ||
+      (doc?.state === "failed" && job?.operation === "preflight");
+  const done = doc?.stage ? canAsk(doc) : info.stage === "ready";
+  const tally = pageProgress(doc?.pages);
   const finish =
     done || doc?.state === "failed" || doc?.state === "interrupted";
   const now =
@@ -161,6 +189,17 @@ export default function Attachment({
       setError((e as Error).message);
     }
   }
+  async function openGraph(attempt: string) {
+    try {
+      const { url } = await api<{ url: string }>(
+        `/reports/${id}/${attempt}/graph`,
+        { method: "POST" },
+      );
+      window.location.assign(url);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   const label = doc
     ? attachmentName(doc.filename, number, doc)
     : "Đang mở tệp " + number + "…";
@@ -185,41 +224,72 @@ export default function Attachment({
         data-ready={done}
         data-error={!!info.error || doc?.state === "failed"}
       >
-        {done
-          ? doc?.state === "partial"
-            ? "Sẵn sàng hỏi đáp một phần"
-            : "Sẵn sàng hỏi đáp"
-          : info.stage === "indexing"
-            ? "Đang dựng và mở EF-EG, chunks và chỉ mục"
-            : waiting
-              ? "Chờ xác nhận metadata"
-              : info.error ||
-                (job?.phase === "discovery"
-                  ? "Đang khảo sát trang"
-                  : job?.phase === "extraction"
-                    ? "Đang OCR"
-                    : stateLabels[doc?.state || ""] || "Đang tải")}
+        {doc?.stage
+          ? processingLabel(doc)
+          : done
+            ? doc?.state === "partial"
+              ? "Sẵn sàng hỏi đáp một phần"
+              : "Sẵn sàng hỏi đáp"
+            : info.stage === "indexing"
+              ? "Đang dựng và mở EF-EG, chunks và chỉ mục"
+              : waiting
+                ? "Chờ xác nhận metadata"
+                : info.error ||
+                  (job?.phase === "discovery"
+                    ? "Đang khảo sát trang"
+                    : job?.phase === "extraction"
+                      ? "Đang OCR"
+                      : stateLabels[doc?.state || ""] || "Đang tải")}
       </strong>
-      {job?.operation === "preflight" && (
+      {doc?.stage && (
+        <>
+          {doc.pages?.length && !done ? (
+            <span>
+              {" "}
+              · {tally.done}/{doc.page_count} trang
+              {tally.working > 1
+                ? " · " + tally.working + " trang song song"
+                : ""}
+            </span>
+          ) : null}
+          <div className="chat-document-actions">
+            <Link
+              href={`/documents/${id}?session=${encodeURIComponent(session)}`}
+            >
+              {done ? "Chi tiết báo cáo" : "Xem tiến độ và xử lý lỗi"}
+            </Link>
+            <Link href={`/evidence/${id}?pane=pdf`}>Xem PDF</Link>
+            {done && doc.latest_result && (
+              <button
+                type="button"
+                onClick={() => openGraph(doc.latest_result!.attempt_id)}
+              >
+                Khám phá EF-EG
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {!doc?.stage && job?.operation === "preflight" && (
         <span>
           {" "}
           · Nhận diện metadata {job.progress.preflight?.completed_pages ?? 0}/
           {doc?.page_count} trang
         </span>
       )}
-      {discovery && (
+      {!doc?.stage && discovery && (
         <span>
           {" "}
           · Khảo sát {discovery.completed_pages}/{discovery.total_pages}
         </span>
       )}
-      {ocr && (
+      {!doc?.stage && ocr && (
         <span>
           {" "}
           · Đã OCR {ocr.completed_pages}/{ocr.selected_pages} trang được chọn
         </span>
       )}
-      {!!ocr?.notes_total && (
+      {!doc?.stage && !!ocr?.notes_total && (
         <span>
           {" "}
           · Đã xử lý {ocr.notes_done}/{ocr.notes_total} trang thuyết minh
@@ -252,7 +322,7 @@ export default function Attachment({
           )}
         </details>
       )}
-      {doc && !done && Number.isFinite(elapsed) && (
+      {doc && !doc.stage && !done && Number.isFinite(elapsed) && (
         <small>
           Đã chạy {duration(elapsed)}
           {!finish &&
@@ -286,10 +356,11 @@ export default function Attachment({
           ))}
         </details>
       )}
-      {(info.stage === "error" ||
-        ["failed", "interrupted", "partial", "uploaded"].includes(
-          doc?.state || "",
-        )) && <button onClick={retry}>Thử lại phần lỗi</button>}
+      {!doc?.stage &&
+        (info.stage === "error" ||
+          ["failed", "interrupted", "partial", "uploaded"].includes(
+            doc?.state || "",
+          )) && <button onClick={retry}>Thử lại phần lỗi</button>}
       {error && <p role="alert">{error}</p>}
     </section>
   );

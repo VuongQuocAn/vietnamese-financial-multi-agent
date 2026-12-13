@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { api, type Run, type Session, type FlowEvent } from "@/lib/api";
+import { turnSignature } from "@/lib/documents";
 import { appendEvent } from "@/lib/agent-state";
 import { prompts, demoQuestion } from "@/lib/brand";
 
@@ -28,6 +29,7 @@ export function useChat() {
   const [uploading, setUploading] = useState(false);
 
   const submitLock = useRef(false);
+  const uploadKeys = useRef(new WeakMap<File, string>());
   const pane = useRef<HTMLDivElement>(null);
   const initialRun = useRef("");
   const follow = useRef(true);
@@ -44,6 +46,12 @@ export function useChat() {
     follow.current = true;
     if (pane.current) pane.current.scrollTo({ top: pane.current.scrollHeight });
     setAway(false);
+  }
+  function editQuestion(value: string) {
+    const key = "eo-draft-" + activeSession.current;
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
+    setQuestion(value);
   }
   const scope = sessions.find((s) => s.id === session);
   const model = scope?.model || "gpt-4o-mini";
@@ -69,9 +77,23 @@ export function useChat() {
       setConnected(true);
       if (id !== activeSession.current) {
         follow.current = true;
-        if (!keepDraft) {
+        if (keepDraft) {
+          const draft = sessionStorage.getItem("eo-draft-");
+          if (draft) sessionStorage.setItem("eo-draft-" + id, draft);
+          sessionStorage.removeItem("eo-draft-");
+        } else {
           setFiles([]);
-          setQuestion("");
+          const key = "eo-pending-" + id;
+          const pending = JSON.parse(sessionStorage.getItem(key) || "null");
+          const draftKey = "eo-draft-" + id;
+          const draft = sessionStorage.getItem(draftKey) || "";
+          const sent =
+            pending && rows.find((r) => r.client_key === pending.client_key);
+          if (sent) {
+            sessionStorage.removeItem(key);
+            if (sent.question === draft) sessionStorage.removeItem(draftKey);
+          }
+          setQuestion(sessionStorage.getItem(draftKey) || "");
         }
         setAway(false);
       }
@@ -115,6 +137,8 @@ export function useChat() {
           const target = params.get("run") || undefined;
           if (target) initialRun.current = target;
           await pickSession(found.id, target);
+        } else {
+          setQuestion(sessionStorage.getItem("eo-draft-") || "");
         }
       })
       .catch((e) => {
@@ -296,27 +320,15 @@ export function useChat() {
     try {
       const id = await ensureSession();
       const key = "eo-pending-" + id;
-      const signature = JSON.stringify([
-        question,
-        model,
-        files.map((f) => [f.name, f.size, f.lastModified]),
-        scope?.reports?.map((r) => r.document),
-      ]);
-      const old = JSON.parse(localStorage.getItem(key) || "null");
-      const pending =
-        old?.signature === signature
-          ? old
-          : {
-              signature,
-              client_key: crypto.randomUUID(),
-              uploads: files.map(() => crypto.randomUUID()),
-            };
-      localStorage.setItem(key, JSON.stringify(pending));
+      let reports = scope?.reports ?? [];
+      const added = new Set<string>();
       const failures: string[] = [];
       const failedFiles: File[] = [];
       for (const [idx, file] of files.entries()) {
         try {
           setUploading(true);
+          const uploadKey = uploadKeys.current.get(file) || crypto.randomUUID();
+          uploadKeys.current.set(file, uploadKey);
           const data = new FormData();
           data.append("file", file);
           data.append(
@@ -325,7 +337,7 @@ export function useChat() {
               session: id,
               question: "",
               model,
-              client_key: pending.uploads[idx],
+              client_key: uploadKey,
             }),
           );
           const response = await fetch("/api/documents", {
@@ -336,30 +348,54 @@ export function useChat() {
           if (!response.ok)
             throw Error(uploaded.error?.message || "Tải PDF thất bại");
           if (!uploaded.id) throw Error("Chưa nhận được mã báo cáo");
+          added.add(uploaded.id);
         } catch (e) {
           failedFiles.push(file);
           failures.push("Tệp " + (idx + 1) + " · " + (e as Error).message);
         }
       }
       if (files.length) {
+        const latest = await api<Session[]>("/sessions");
+        reports = latest.find((row) => row.id === id)?.reports ?? [];
+        setSessions(latest);
+        if (
+          [...added].some((doc) => !reports.some((r) => r.document === doc))
+        ) {
+          throw Error(
+            "Tệp chưa được đính kèm vào hội thoại. Hãy kiểm tra lại tài liệu.",
+          );
+        }
         setFiles(failedFiles);
-        setSessions(await api<Session[]>("/sessions"));
       }
       if (failures.length) {
         throw Error(failures.join(" / "));
       }
       let run: Run | undefined;
-      if (question.trim())
+      if (question.trim()) {
+        // The idempotency key follows the actual attached documents, even
+        // when the POST response was lost and the local file queue is empty.
+        const signature = turnSignature(
+          question,
+          model,
+          reports.map((r) => r.document),
+        );
+        const old = JSON.parse(sessionStorage.getItem(key) || "null");
+        const pending =
+          old?.signature === signature
+            ? old
+            : { signature, client_key: crypto.randomUUID() };
+        sessionStorage.setItem(key, JSON.stringify(pending));
         run = await api<Run>("/sessions/" + id + "/runs", {
           method: "POST",
           body: JSON.stringify({
             question,
             client_key: pending.client_key,
             model,
-            document: pending.document,
           }),
         });
-      localStorage.removeItem(key);
+        sessionStorage.removeItem(key);
+      }
+      sessionStorage.removeItem("eo-draft-" + id);
       setQuestion("");
       setFiles([]);
       follow.current = true;
@@ -395,7 +431,7 @@ export function useChat() {
     current,
     connected,
     question,
-    setQuestion,
+    setQuestion: editQuestion,
     files,
     setFiles,
     model,

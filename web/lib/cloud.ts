@@ -50,6 +50,7 @@ export type CloudNode = {
   proof?: ReadingProof;
   refs?: number[];
   detail?: {
+    location?: import("@/lib/evidence").PdfLocation | null;
     page?: number;
     pointer?: string;
     value?: string;

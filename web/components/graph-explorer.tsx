@@ -735,10 +735,18 @@ export default function GraphExplorer() {
                           unindexed: "Chờ lập chỉ mục",
                           failed: "Xử lý lỗi",
                           processing: "Đang xử lý",
+                          paused: "Đã tạm dừng",
+                          indexing: "Đang lập chỉ mục",
+                          needs_confirmation: "Cần xác nhận thông tin",
+                          needs_metadata: "Cần bổ sung thông tin",
+                          interrupted: "Đã gián đoạn",
+                          partial: "Đã xử lý một phần",
+                          cancelled: "Đã huỷ",
+                          queued: "Đang chờ",
                           uploaded: "Đã tải lên",
                         } as Record<string, string>
                       )[p.status] || p.status}
-                      {p.attempt && (
+                      {p.attempt && p.status === "unindexed" ? (
                         <button
                           disabled={!!preparing}
                           onClick={() => prepareReport(p.document, p.attempt!)}
@@ -747,6 +755,8 @@ export default function GraphExplorer() {
                             ? "Đang chuẩn bị…"
                             : "Chuẩn bị đồ thị"}
                         </button>
+                      ) : (
+                        <a href={`/documents/${p.document}`}> · Xem tiến độ</a>
                       )}
                     </div>
                   ))}

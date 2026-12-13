@@ -23,6 +23,8 @@ import { ReportActions } from "./report-actions";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   active,
+  canAsk,
+  documentState,
   api,
   stateLabels,
   type DocumentSummary,
@@ -32,9 +34,9 @@ type DocumentPage = { items: DocumentSummary[]; total: number; offset: number };
 const limit = 20;
 
 function DocumentState({ state }: { state: string }) {
-  const Icon = ["completed", "ready"].includes(state)
+  const Icon = ["completed", "ready", "qa_ready"].includes(state)
     ? CheckCircle2
-    : ["queued", "processing", "uploaded"].includes(state)
+    : ["queued", "processing", "indexing", "uploaded"].includes(state)
       ? Clock3
       : CircleAlert;
   return (
@@ -300,7 +302,7 @@ export function DocumentList({ session }: { session?: string }) {
                   <span className="doc-year">
                     {doc.reporting_year ?? "Chưa rõ"}
                   </span>
-                  <DocumentState state={doc.state} />
+                  <DocumentState state={documentState(doc)} />
                   <div className="doc-links">
                     <Link
                       prefetch={false}
@@ -318,13 +320,12 @@ export function DocumentList({ session }: { session?: string }) {
                     >
                       <Info size={17} aria-hidden="true" />
                     </Link>
-                    {doc.latest_result &&
-                      ["completed", "partial"].includes(doc.state) && (
-                        <ReportActions
-                          id={doc.id}
-                          attempt={doc.latest_result.attempt_id}
-                        />
-                      )}
+                    {doc.latest_result && canAsk(doc) && (
+                      <ReportActions
+                        id={doc.id}
+                        attempt={doc.latest_result.attempt_id}
+                      />
+                    )}
                   </div>
                 </li>
               ))}

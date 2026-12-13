@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import { BookOpen } from "lucide-react";
+import type { PdfLocation } from "@/lib/evidence";
 import type { Run } from "@/lib/api";
 
 export function citationInfo(run: Run, number: number) {
@@ -86,9 +87,11 @@ function TableExcerpt({ table, preview }: { table: Row; preview: boolean }) {
 export function CitationExcerpt({
   info,
   preview = false,
+  onLocation,
 }: {
   info: Info;
   preview?: boolean;
+  onLocation?: (value: { path: string; location?: PdfLocation }) => void;
 }) {
   const { citation, source, path } = info;
   const raw = citation.source_value;
@@ -98,22 +101,26 @@ export function CitationExcerpt({
   const [row, setRow] = useState<Row | null | undefined>();
   // Only the row endpoint expands a pointer into its original headers and cells.
   useEffect(() => {
-    if (rowIndex == null) return;
+    if (rowIndex == null && (!onLocation || citation.location)) return;
     const controller = new AbortController();
     fetch(path + "/excerpt", { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!controller.signal.aborted) {
-          setRow(
-            data?.level === "row" && isRowTable(data.value) ? data.value : null,
-          );
+          onLocation?.({ path, location: data?.location });
+          if (rowIndex != null)
+            setRow(
+              data?.level === "row" && isRowTable(data.value)
+                ? data.value
+                : null,
+            );
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setRow(null);
+        if (!controller.signal.aborted && rowIndex != null) setRow(null);
       });
     return () => controller.abort();
-  }, [path, rowIndex]);
+  }, [path, rowIndex, onLocation, citation.location]);
 
   const table =
     raw && typeof raw === "object" && "table" in raw ? raw.table : raw;

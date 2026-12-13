@@ -48,13 +48,19 @@ def report_assets(store, identifier, attempt):
     return resolver_at(root)
 
 
-def project(data, root):
-    metadata = data["metadata"]
-    ticker = metadata.get("stock_ticker") or "DOC" + data["document_id"].replace("-", "").upper()
+def filing_alias(identifier, metadata):
+    ticker = metadata.get("stock_ticker") or "DOC" + identifier.replace("-", "").upper()
     year = metadata["reporting_year"]
     alias = f"{ticker}_{year}"
     if not re.fullmatch(r"[A-Z0-9]+_20[0-9]{2}", alias):
         raise ValueError("Cần xác nhận mã và năm báo cáo trước khi lập chỉ mục.")
+    return alias
+
+
+def project(data, root):
+    metadata = data["metadata"]
+    alias = filing_alias(data["document_id"], metadata)
+    ticker, year = alias.split("_")
     pages = root / "pages"
     directory = pages / ticker / str(year)
     directory.mkdir(parents=True)
@@ -135,7 +141,9 @@ def project(data, root):
     index_pages(root, alias, metadata)
 
 
-def index_pages(root, alias, metadata, existing_bundle=None):
+def index_pages(
+    root, alias, metadata, existing_bundle=None, *, stage=None, projection_version=None
+):
     """Index only the pages belonging to this immutable document attempt."""
     from shutil import copytree
 
@@ -148,7 +156,9 @@ def index_pages(root, alias, metadata, existing_bundle=None):
         copytree(existing_bundle, bundle)
         manifest = json.loads((bundle / "manifest.json").read_bytes())
     else:
-        manifest, facts, evidence, _ = import_refined_document(pages, alias)
+        manifest, facts, evidence, _ = import_refined_document(
+            pages, alias, projection_version=projection_version
+        )
         bundle.mkdir(parents=True)
         atomic_json(bundle / "manifest.json", manifest)
         atomic_json(
@@ -167,6 +177,8 @@ def index_pages(root, alias, metadata, existing_bundle=None):
                 quarantine=[],
             ),
         )
+        if stage:
+            stage("graph")
         atomic_json(bundle / "graph.json", build_graph(facts, evidence).model_dump(mode="json"))
     atomic_json(
         corpus / "catalog-index.json",
@@ -193,7 +205,9 @@ def index_pages(root, alias, metadata, existing_bundle=None):
             )
         },
     )
-    resolver_at(root).load(alias)
+    filing = resolver_at(root).load(alias)
+    if stage:
+        stage("retrieval")
     page_rows = [json.loads((pages / pin["path"]).read_bytes()) for pin in manifest["pages"]]
     inputs = (
         manifest,
@@ -223,6 +237,7 @@ def index_pages(root, alias, metadata, existing_bundle=None):
     )
     encoder = LocalE5(os.environ["RAG_MODEL_CACHE"])
     HybridChunkRetrieval.build(projection, root / "index", encoder)
+    return filing, encoder
 
 
 class AttachedReports(DocumentResolver):

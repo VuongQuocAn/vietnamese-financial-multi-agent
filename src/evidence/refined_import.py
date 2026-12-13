@@ -37,6 +37,7 @@ from .refined_context import (
 )
 
 IMPORT_VERSION = "vifinbench-refined-import-v2"
+WEB_UPLOAD_PROJECTION = "web-upload-v1"
 JSON_CAVEAT = "json_source_not_pdf_verified"
 
 
@@ -122,6 +123,18 @@ def _reference(page, pin, pointer):
     )
 
 
+def _share_count(label):
+    # A monetary share-capital balance, par value or dividend is not a quantity.
+    key = re.sub(r"^[\W\d]+", "", text_key(label))
+    return bool(
+        re.match(r"(?:tong )?so (?:luong )?(?:co phieu|co phan)\b", key)
+        or re.match(
+            r"(?:co phieu|co phan)(?: pho thong| uu dai)? (?:dang luu hanh|binh quan)\b",
+            key,
+        )
+    )
+
+
 def _period(header, page_context, statement):
     # Split visible header lines, retaining the original header pointer. No year
     # from the directory; relative labels use the existing annual resolver only.
@@ -135,6 +148,7 @@ def _period(header, page_context, statement):
 def import_refined_document(root: Path, document: str, *, projection_version=None):
     """Return existing evidence contracts plus an explicit JSON-source manifest."""
     pages, manifest = read_refined(root, document, projection_version)
+    upload = projection_version == WEB_UPLOAD_PROJECTION
     doc, snapshot = manifest["document_id"], manifest["snapshot_id"]
     records, observations, table_reports = [], [], []
     document_context = context_lines(
@@ -309,13 +323,24 @@ def import_refined_document(root: Path, document: str, *, projection_version=Non
             unit_context = resolve_financial_context([*context, title])
             section = None
             section_pointer = None
+            count_parent = None
             for ri, row in enumerate(table["rows"]):
                 # Do not let one malformed row discard other source-aligned
                 # rows. Never pad, shift columns or invent a missing cell.
                 if ri in ragged:
-                    section = section_pointer = None
+                    section = section_pointer = count_parent = None
                     continue
                 label = row[label_col]
+                count_source = None
+                if upload:
+                    if _share_count(label):
+                        count_parent = count_source = f"{base}/rows/{ri}/{label_col}"
+                    elif re.fullmatch(
+                        r"\W*co (?:phieu|phan) (?:pho thong|uu dai)", text_key(label)
+                    ):
+                        count_source = count_parent
+                    else:
+                        count_parent = None
                 code = row[code_col].strip() if code_col is not None else None
                 if label.strip() and not code and all(not row[c].strip() for c in value_cols):
                     section = label
@@ -348,7 +373,12 @@ def import_refined_document(root: Path, document: str, *, projection_version=Non
                     if unit_conflict:
                         currency, scale = None, None
                     non_monetary = bool(re.search(r"%|cổ phiếu", headers[ci].raw_text, re.I))
-                    if non_monetary:
+                    unsupported_unit = upload and bool(
+                        count_source
+                        or "%" in raw
+                        or re.search(r"\b(?:t[iy] le|thoi gian qua han)\b", keys[ci])
+                    )
+                    if non_monetary or unsupported_unit:
                         currency, scale = None, None
                     unit, scale, unit_issues = item_unit(
                         statement_type, code, label, currency, scale
@@ -357,9 +387,16 @@ def import_refined_document(root: Path, document: str, *, projection_version=Non
                         ref(f"{base}/rows/{ri}/{ci}"),
                         *label_evidence.provenance,
                         *headers[ci].provenance,
-                        *(r for c in selected_unit.unit.candidates for r in c.evidence.provenance),
+                        *(
+                            r
+                            for c in selected_unit.unit.candidates
+                            if not unsupported_unit
+                            for r in c.evidence.provenance
+                        ),
                         *(r for c in period.period.candidates for r in c.evidence.provenance),
                     ]
+                    if count_source:
+                        provenance.append(ref(count_source))
                     if code_col is not None:
                         provenance.append(ref(f"{base}/rows/{ri}/{code_col}"))
                     if company_source:
@@ -392,6 +429,8 @@ def import_refined_document(root: Path, document: str, *, projection_version=Non
                     ) + unit_issues
                     if unit_conflict:
                         extraction_issues.append("conflicting_unit_context")
+                    if unsupported_unit:
+                        extraction_issues.append("unsupported_non_monetary_unit")
                     if non_monetary:
                         extraction_issues.append("non_monetary_header_unit")
                     observations.append(
@@ -404,7 +443,9 @@ def import_refined_document(root: Path, document: str, *, projection_version=Non
                                     raw_value=raw,
                                     normalized_value=number,
                                     unit=unit,
-                                    status="resolved" if number is not None else "unresolved",
+                                    status="resolved"
+                                    if number is not None and not unsupported_unit
+                                    else "unresolved",
                                 ),
                                 provenance=provenance,
                             ),

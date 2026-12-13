@@ -13,14 +13,11 @@ function Configure-Keys {
     $form.StartPosition = 'CenterScreen'
     $form.FormBorderStyle = 'FixedDialog'
     $form.MaximizeBox = $false
-    $form.ClientSize = New-Object Drawing.Size(540,245)
+    $form.ClientSize = New-Object Drawing.Size(540,176)
     $form.Font = New-Object Drawing.Font('Segoe UI',10)
     $inputs = @{}
     $top = 12
-    foreach ($field in @(
-        @('OPENAI_API_KEY','OpenAI key – hỏi câu mới trên báo cáo'),
-        @('GEMINI_API_KEY','Gemini key – tùy chọn, chỉ dùng khi OCR PDF mới')
-    )) {
+    foreach ($field in ,@('OPENAI_API_KEY','OpenAI key – OCR bằng Luna và hỏi đáp báo cáo')) {
         $label = New-Object Windows.Forms.Label
         $label.Text = $field[1]
         $label.SetBounds(16,$top,500,26)
@@ -35,14 +32,14 @@ function Configure-Keys {
     }
     $note = New-Object Windows.Forms.Label
     $note.Text = 'Để trống để bỏ qua hoặc giữ key đã lưu. Bấm Lưu rồi mở CHAY_DEMO.bat để web nhận cấu hình.'
-    $note.SetBounds(16,150,505,48)
+    $note.SetBounds(16,81,505,48)
     $ok = New-Object Windows.Forms.Button
     $ok.Text = 'Lưu'
-    $ok.SetBounds(334,204,88,30)
+    $ok.SetBounds(334,135,88,30)
     $ok.DialogResult = 'OK'
     $cancel = New-Object Windows.Forms.Button
     $cancel.Text = 'Hủy'
-    $cancel.SetBounds(434,204,88,30)
+    $cancel.SetBounds(434,135,88,30)
     $cancel.DialogResult = 'Cancel'
     $form.Controls.AddRange(@($note,$ok,$cancel))
     $form.AcceptButton = $ok
@@ -51,7 +48,7 @@ function Configure-Keys {
         if ($form.ShowDialog() -ne 'OK') { return }
         $original = if (Test-Path -LiteralPath $envFile) { [IO.File]::ReadAllText($envFile) } else { [IO.File]::ReadAllText($example) }
         $updated = $original
-        foreach ($name in @('OPENAI_API_KEY','GEMINI_API_KEY')) {
+        foreach ($name in @('OPENAI_API_KEY')) {
             $value = $inputs[$name].Text.Trim()
             if (!$value) { continue }
             if ($value -notmatch '^[A-Za-z0-9._-]+$') { throw "Giá trị $name chứa ký tự không hợp lệ. Hãy dán lại key." }

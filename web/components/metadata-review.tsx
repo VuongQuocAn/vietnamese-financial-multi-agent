@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { ProcessingPanel } from "./processing-panel";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -61,7 +62,7 @@ export function MetadataReview({
         setDoc(value);
         setError("");
         failures = 0;
-        if (active(value)) timer = setTimeout(load, 2000);
+        if (active(value)) timer = setTimeout(load, value.stage ? 1000 : 2000);
       } catch (e) {
         if (cancelled) return;
         setError((e as Error).message);
@@ -82,6 +83,17 @@ export function MetadataReview({
     setRetrying(true);
     setError("");
     try {
+      if (doc.latest_result) {
+        if (
+          !confirm(
+            "Xử lý lại báo cáo bằng quy trình mới có thể phát sinh phí OCR. Bạn muốn tiếp tục?",
+          )
+        )
+          return;
+        await api(`/documents/${id}/processing/reprocess`, { method: "POST" });
+        setReload((n) => n + 1);
+        return;
+      }
       await api(`/documents/${id}/process`, {
         method: "POST",
         headers: {
@@ -147,170 +159,189 @@ export function MetadataReview({
         !error && <p role="status">Đang tải thông tin tài liệu…</p>
       ) : (
         <>
-          <section
-            className="panel metadata-section"
-            aria-label="Trạng thái nhận diện"
-          >
-            <strong role="status">{stateLabels[doc.state] ?? doc.state}</strong>
-            {active(doc) && current && total != null && total > 0 && (
-              <progress
-                aria-label="Tiến độ giai đoạn hiện tại"
-                value={current.completed_pages}
-                max={total}
-              />
-            )}
-            {active(doc) &&
-              doc.job?.operation === "preflight" &&
-              progress?.preflight && (
+          {doc.stage ? (
+            <ProcessingPanel
+              doc={doc}
+              session={session}
+              onChange={() => setReload((n) => n + 1)}
+            />
+          ) : (
+            <section
+              className="panel metadata-section"
+              aria-label="Trạng thái nhận diện"
+            >
+              <strong role="status">
+                {stateLabels[doc.state] ?? doc.state}
+              </strong>
+              {active(doc) && current && total != null && total > 0 && (
+                <progress
+                  aria-label="Tiến độ giai đoạn hiện tại"
+                  value={current.completed_pages}
+                  max={total}
+                />
+              )}
+              {active(doc) &&
+                doc.job?.operation === "preflight" &&
+                progress?.preflight && (
+                  <p>
+                    Đã phân tích {progress.preflight.completed_pages}/
+                    {progress.preflight.total_pages} trang.
+                  </p>
+                )}
+              {doc.extraction_warnings?.map((w) => (
+                <p key={w.page} className="error-message">
+                  <Link href={`/evidence/${id}?page=${w.page}`}>
+                    Trang {w.page}
+                  </Link>{" "}
+                  ·{" "}
+                  {w.issues
+                    .map((issue) =>
+                      issue.endsWith("table_position_conflict")
+                        ? "Tọa độ ô và kích thước bảng OCR mâu thuẫn"
+                        : issue,
+                    )
+                    .join(", ")}
+                </p>
+              ))}
+              {doc.job?.operation === "extract" && (
+                <div>
+                  {active(doc) && (
+                    <p>
+                      Hệ thống đang phân tích…{" "}
+                      {doc.job.phase === "discovery"
+                        ? "Nhận diện trang báo cáo"
+                        : "Trích xuất số liệu"}
+                    </p>
+                  )}
+                  {doc.job.progress.discovery && (
+                    <p>
+                      Đã nhận diện {doc.job.progress.discovery.completed_pages}/
+                      {doc.job.progress.discovery.total_pages} trang.
+                    </p>
+                  )}
+                  {doc.job.progress.extraction && (
+                    <p>
+                      Đã xử lý {doc.job.progress.extraction.completed_pages}/
+                      {doc.job.progress.extraction.selected_pages} trang được
+                      chọn; {doc.job.progress.extraction.invalid_pages} trang
+                      lỗi.
+                    </p>
+                  )}
+                  {doc.job.summary && (
+                    <p>
+                      B01: {doc.job.summary.statement_pages.B01} trang · B02:{" "}
+                      {doc.job.summary.statement_pages.B02} trang · B03:{" "}
+                      {doc.job.summary.statement_pages.B03} trang · B09:{" "}
+                      {doc.job.summary.statement_pages.B09} trang (chỉ danh
+                      mục). {doc.job.summary.evidence_items} mục có nguồn
+                      {doc.job.summary.usable_items !== undefined
+                        ? `, ${doc.job.summary.usable_items} mục dùng được`
+                        : ""}
+                      .
+                    </p>
+                  )}
+                  {doc.job.error && (
+                    <p className="error-message">
+                      {typeof doc.job.error === "string"
+                        ? "Phân tích chưa hoàn tất. Kết quả đã lưu được giữ lại."
+                        : doc.job.error.message}
+                    </p>
+                  )}
+                  {!!doc.job.page_errors?.length && (
+                    <p>
+                      Trang cần thử lại:{" "}
+                      {doc.job.page_errors
+                        .map((e) => `trang ${e.pdf_page} (${e.code})`)
+                        .join(", ")}
+                      .
+                    </p>
+                  )}
+                  <p className="muted">
+                    Hãy đối chiếu các số liệu chưa xác minh với PDF gốc.
+                  </p>
+                </div>
+              )}
+              {doc.job?.operation !== "extract" &&
+                doc.metadata.preflight?.stop_reason && (
+                  <p>
+                    {stopLabels[doc.metadata.preflight.stop_reason] ??
+                      "Nhận diện đã dừng"}
+                  </p>
+                )}
+              {doc.state === "interrupted" && (
                 <p>
-                  Đã phân tích {progress.preflight.completed_pages}/
-                  {progress.preflight.total_pages} trang.
+                  Phiên trước đã gián đoạn. Nhận diện chỉ chạy lại khi bạn yêu
+                  cầu và ngân sách server cho phép.
                 </p>
               )}
-            {doc.extraction_warnings?.map((w) => (
-              <p key={w.page} className="error-message">
-                <Link href={`/evidence/${id}?page=${w.page}`}>
-                  Trang {w.page}
-                </Link>{" "}
-                ·{" "}
-                {w.issues
-                  .map((issue) =>
-                    issue.endsWith("table_position_conflict")
-                      ? "Tọa độ ô và kích thước bảng OCR mâu thuẫn"
-                      : issue,
-                  )
-                  .join(", ")}
-              </p>
-            ))}
-            {doc.job?.operation === "extract" && (
-              <div>
-                {active(doc) && (
-                  <p>
-                    Hệ thống đang phân tích…{" "}
-                    {doc.job.phase === "discovery"
-                      ? "Nhận diện trang báo cáo"
-                      : "Trích xuất số liệu"}
-                  </p>
-                )}
-                {doc.job.progress.discovery && (
-                  <p>
-                    Đã nhận diện {doc.job.progress.discovery.completed_pages}/
-                    {doc.job.progress.discovery.total_pages} trang.
-                  </p>
-                )}
-                {doc.job.progress.extraction && (
-                  <p>
-                    Đã xử lý {doc.job.progress.extraction.completed_pages}/
-                    {doc.job.progress.extraction.selected_pages} trang được
-                    chọn; {doc.job.progress.extraction.invalid_pages} trang lỗi.
-                  </p>
-                )}
-                {doc.job.summary && (
-                  <p>
-                    B01: {doc.job.summary.statement_pages.B01} trang · B02:{" "}
-                    {doc.job.summary.statement_pages.B02} trang · B03:{" "}
-                    {doc.job.summary.statement_pages.B03} trang · B09:{" "}
-                    {doc.job.summary.statement_pages.B09} trang (chỉ danh mục).{" "}
-                    {doc.job.summary.evidence_items} mục có nguồn
-                    {doc.job.summary.usable_items !== undefined
-                      ? `, ${doc.job.summary.usable_items} mục dùng được`
-                      : ""}
-                    .
-                  </p>
-                )}
-                {doc.job.error && (
+              {doc.job?.operation === "preflight" &&
+                doc.metadata.preflight?.batches?.some((b) => b.error) && (
                   <p className="error-message">
-                    {typeof doc.job.error === "string"
-                      ? "Phân tích chưa hoàn tất. Kết quả đã lưu được giữ lại."
-                      : doc.job.error.message}
+                    Nhận diện metadata gặp lỗi:{" "}
+                    {
+                      doc.metadata.preflight.batches?.find((b) => b.error)
+                        ?.error
+                    }
                   </p>
                 )}
-                {!!doc.job.page_errors?.length && (
-                  <p>
-                    Trang cần thử lại:{" "}
-                    {doc.job.page_errors
-                      .map((e) => `trang ${e.pdf_page} (${e.code})`)
-                      .join(", ")}
-                    .
-                  </p>
-                )}
-                <p className="muted">
-                  Hãy đối chiếu các số liệu chưa xác minh với PDF gốc.
-                </p>
-              </div>
-            )}
-            {doc.job?.operation !== "extract" &&
-              doc.metadata.preflight?.stop_reason && (
+              {doc.state === "needs_metadata" && (
                 <p>
-                  {stopLabels[doc.metadata.preflight.stop_reason] ??
-                    "Nhận diện đã dừng"}
+                  Chưa thể xác định đầy đủ thông tin tài liệu. Bạn có thể thử
+                  nhận diện lại hoặc bổ sung thông tin.
                 </p>
               )}
-            {doc.state === "interrupted" && (
-              <p>
-                Phiên trước đã gián đoạn. Nhận diện chỉ chạy lại khi bạn yêu cầu
-                và ngân sách server cho phép.
-              </p>
-            )}
-            {doc.job?.operation === "preflight" &&
-              doc.metadata.preflight?.batches?.some((b) => b.error) && (
-                <p className="error-message">
-                  Nhận diện metadata gặp lỗi:{" "}
-                  {doc.metadata.preflight.batches?.find((b) => b.error)?.error}
+              {doc.state === "failed" && doc.job?.operation !== "extract" && (
+                <p>
+                  Không hoàn tất được nhận diện. PDF vẫn được lưu. Bạn có thể
+                  thử lại hoặc điền thông tin.
                 </p>
               )}
-            {doc.state === "needs_metadata" && (
-              <p>
-                Chưa thể xác định đầy đủ thông tin tài liệu. Bạn có thể thử nhận
-                diện lại hoặc bổ sung thông tin.
-              </p>
-            )}
-            {doc.state === "failed" && doc.job?.operation !== "extract" && (
-              <p>
-                Không hoàn tất được nhận diện. PDF vẫn được lưu. Bạn có thể thử
-                lại hoặc điền thông tin.
-              </p>
-            )}
-            <div className="form-actions">
-              <Link className="button" href={`/evidence/${id}`}>
-                <BookOpen size={16} aria-hidden="true" /> Xem PDF
-              </Link>
-              <a
-                className="button"
-                href={`/api/documents/${id}/file`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <ExternalLink size={16} aria-hidden="true" /> Mở PDF gốc
-              </a>
-              {!active(doc) && doc.metadata.accepted && (
-                <button
-                  className="button primary"
-                  disabled={retrying}
-                  onClick={() => retry("extract")}
-                >
-                  {retrying
-                    ? "Đang gửi yêu cầu…"
-                    : ["partial", "failed", "interrupted"].includes(
-                          doc.state,
-                        ) && doc.job?.operation === "extract"
-                      ? "Thử phân tích lại"
-                      : "Phân tích báo cáo"}
-                </button>
-              )}
-              {!active(doc) && (
-                <button
+              <div className="form-actions">
+                <Link className="button" href={`/evidence/${id}`}>
+                  <BookOpen size={16} aria-hidden="true" /> Xem PDF
+                </Link>
+                <a
                   className="button"
-                  disabled={retrying}
-                  onClick={() => retry()}
+                  href={`/api/documents/${id}/file`}
+                  target="_blank"
+                  rel="noreferrer"
                 >
-                  <RotateCw size={15} aria-hidden="true" />
-                  {retrying ? "Đang gửi yêu cầu…" : "Thử nhận diện lại"}
-                </button>
-              )}
-            </div>
-          </section>
-          <div className="metadata-layout">
+                  <ExternalLink size={16} aria-hidden="true" /> Mở PDF gốc
+                </a>
+                {!active(doc) && doc.metadata.accepted && (
+                  <button
+                    className="button primary"
+                    disabled={retrying}
+                    onClick={() => retry("extract")}
+                  >
+                    {retrying
+                      ? "Đang gửi yêu cầu…"
+                      : doc.latest_result
+                        ? "Xử lý lại"
+                        : ["partial", "failed", "interrupted"].includes(
+                              doc.state,
+                            ) && doc.job?.operation === "extract"
+                          ? "Thử phân tích lại"
+                          : "Phân tích báo cáo"}
+                  </button>
+                )}
+                {!active(doc) && !doc.latest_result && (
+                  <button
+                    className="button"
+                    disabled={retrying}
+                    onClick={() => retry()}
+                  >
+                    <RotateCw size={15} aria-hidden="true" />
+                    {retrying ? "Đang gửi yêu cầu…" : "Thử nhận diện lại"}
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+          <div
+            className="metadata-layout"
+            data-confirm={doc.stage === "needs_confirmation"}
+          >
             <section
               className="panel metadata-section"
               aria-labelledby="suggestions-title"
@@ -396,12 +427,12 @@ export function MetadataReview({
                       : "Chưa đủ thông tin cốt lõi"}{" "}
                 · Phiên bản {doc.metadata_revision}
               </p>
-              {doc.state === "ready" && (
+              {!doc.stage && doc.state === "ready" && (
                 <p className="notice">
                   Tài liệu sẵn sàng để phân tích. Chưa có kết quả trích xuất.
                 </p>
               )}
-              {!active(doc) && (
+              {!active(doc) && doc.stage !== "needs_confirmation" && (
                 <button
                   className="button"
                   aria-expanded={editing}
@@ -411,16 +442,18 @@ export function MetadataReview({
                   {editing ? "Đóng chỉnh sửa" : "Chỉnh sửa thông tin"}
                 </button>
               )}
-              {editing && !active(doc) && (
-                <MetadataForm
-                  key={`${doc.id}:${doc.metadata_revision}:${doc.job?.id}`}
-                  doc={doc}
-                  onSaved={(value) => {
-                    setDoc(value);
-                    setEditing(false);
-                  }}
-                />
-              )}
+              {(editing || doc.stage === "needs_confirmation") &&
+                !active(doc) && (
+                  <MetadataForm
+                    key={`${doc.id}:${doc.metadata_revision}:${doc.job?.id}`}
+                    doc={doc}
+                    onSaved={(value) => {
+                      setDoc(value);
+                      setEditing(false);
+                      setReload((n) => n + 1);
+                    }}
+                  />
+                )}
             </section>
           </div>
         </>

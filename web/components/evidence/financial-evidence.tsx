@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/documents";
 import {
   type EvidencePage,
+  type PdfLocation,
   type SourcePage,
   groupEvidence,
 } from "@/lib/evidence";
@@ -17,7 +18,7 @@ function PageSource({
 }: {
   source: SourcePage;
   page: number;
-  onOpenPage: () => void;
+  onOpenPage: (location?: PdfLocation) => void;
 }) {
   const [picked, setPicked] = useState("");
   const tables = source.blocks.flatMap((b, index) =>
@@ -31,25 +32,43 @@ function PageSource({
         ]
       : [],
   );
-  const text = source.blocks.flatMap((b) => (b.text ? [b.text] : []));
+  const text = source.blocks.flatMap((b, i) =>
+    b.text ? [{ line: b.text, pointer: `/blocks/${i}/text` }] : [],
+  );
+  function open(pointer: string) {
+    setPicked(pointer);
+    onOpenPage(source.locations?.[pointer]);
+  }
+  const paragraphs = text.map(({ line, pointer }) =>
+    source.locations?.[pointer] ? (
+      <button
+        key={pointer}
+        className="text-source"
+        aria-pressed={picked === pointer}
+        onClick={() => open(pointer)}
+      >
+        {line}
+      </button>
+    ) : (
+      <p key={pointer}>{line}</p>
+    ),
+  );
   if (!tables.length)
     return (
       <div>
-        <h4>Văn bản OCR · Trang {page}</h4>
-        {text.map((line, i) => (
-          <p key={i}>{line}</p>
-        ))}
+        <h4>Văn bản trích xuất · Trang {page}</h4>
+        {paragraphs}
       </div>
     );
   const caption = text
-    .flatMap((line) => line.split("\n"))
+    .flatMap(({ line }) => line.split("\n"))
     .filter((line) =>
       /^(đơn vị|năm \d{4}|cho năm tài chính)/i.test(line.trim()),
     );
   const selected = source.cells[picked];
   return (
     <div className="page-ocr">
-      <p className="muted">Bảng OCR gốc · Trang {page}</p>
+      <p className="muted">Bảng trích xuất · Trang {page}</p>
       {caption.length > 0 && <p>{Array.from(new Set(caption)).join(" · ")}</p>}
       {tables.map((table) => (
         <section key={table.index}>
@@ -111,10 +130,7 @@ function PageSource({
                             <button
                               className="row-select"
                               aria-pressed={picked === pointer}
-                              onClick={() => {
-                                setPicked(pointer);
-                                onOpenPage();
-                              }}
+                              onClick={() => open(pointer)}
                             >
                               {value}
                             </button>
@@ -147,10 +163,8 @@ function PageSource({
       )}
       {text.length > 0 && (
         <details>
-          <summary>Văn bản OCR trên trang</summary>
-          {text.map((line, i) => (
-            <p key={i}>{line}</p>
-          ))}
+          <summary>Văn bản trích xuất trên trang</summary>
+          {paragraphs}
         </details>
       )}
     </div>
@@ -169,7 +183,7 @@ export function FinancialEvidence({
   documentId: string;
   attemptId: string;
   page: number;
-  onOpenPage: () => void;
+  onOpenPage: (location?: PdfLocation) => void;
   metadataRevision: number;
   selection: EvidenceSelection | null;
   onSelect: (selection: EvidenceSelection) => void;
@@ -302,7 +316,7 @@ export function FinancialEvidence({
       )}
       {data && data.total > 0 && data.source_page && (
         <details>
-          <summary>Xem bảng và văn bản OCR của trang {page}</summary>
+          <summary>Xem bảng và văn bản trích xuất của trang {page}</summary>
           <PageSource
             source={data.source_page}
             page={page}
@@ -320,8 +334,8 @@ export function FinancialEvidence({
           />
         ) : (
           <p className="notice">
-            Trang {page} chưa có bảng hoặc văn bản OCR trong phiên này. Có thể
-            xem trang PDF gốc ở khung bên trái.
+            Trang {page} chưa có bảng hoặc văn bản trích xuất trong phiên này.
+            Có thể xem trang PDF gốc ở khung bên trái.
           </p>
         ))}
       <div className="evidence-actions">

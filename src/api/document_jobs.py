@@ -1,0 +1,719 @@
+"""Durable, per-page extraction for local FinTrace documents. One writer per store."""
+
+import hashlib
+import json
+import os
+import random
+import re
+import threading
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from copy import deepcopy
+from typing import Literal
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from ..core.luna import MODEL, PROMPT, REVIEW_PROMPT, VERSION, Luna, OcrError
+from ..core.persistence import atomic_json
+from ..document_processing.metadata_preflight import empty_suggestions
+from ..document_processing.native_pdf import inspect_page, render_page
+from ..document_processing.page_evidence import PageOutput, refined_page
+from .document_index import build_document_index
+from .document_store import fail, now, safe_path
+from .extraction_sessions import snapshot_path
+from .report_assets import filing_alias
+
+
+class Prediction(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", hide_input_in_errors=True)
+    company_name: str | None
+    reporting_year: int | None
+    period_text: str | None
+    stock_ticker: str | None
+    reporting_scope: Literal["separate", "consolidated"] | None
+    statement_type: Literal["B01", "B02", "B03", "B09"] | None
+    content: PageOutput
+
+
+SCHEMA = Prediction.model_json_schema()
+
+
+def digest(data):
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+STRATEGY = digest(
+    [VERSION, MODEL, PROMPT, SCHEMA, "native-v1", 150, 200, "full", "high", "original"]
+)
+
+
+def norm(value):
+    return " ".join(str(value or "").casefold().split())
+
+
+def metadata_for(pages, content_id):
+    suggestions = empty_suggestions()
+    for p in pages:
+        hints = p["prediction"]
+        text = norm(p["raw_text"])
+        for key in suggestions:
+            value = hints.get(key)
+            if key == "reporting_period":
+                printed = hints.get("period_text")
+                if not printed or len(printed) > 500 or norm(printed) not in text:
+                    continue
+                label = norm(printed)
+                kind = (
+                    "as_of"
+                    if label.startswith("tại ngày")
+                    else "quarter"
+                    if "quý" in label
+                    else "fiscal_year"
+                    if "năm" in label
+                    else None
+                )
+                if not kind:
+                    continue
+                value = {"value": printed, "type": kind}
+            if not value:
+                continue
+            if key == "reporting_period":
+                raw = value["value"]
+            elif key == "reporting_year":
+                raw = hints.get("period_text")
+                if not raw or not 2000 <= value <= 2099 or str(value) not in raw:
+                    continue
+            elif key == "reporting_scope":
+                raw = "hợp nhất" if value == "consolidated" else "riêng"
+            elif key == "stock_ticker":
+                if not re.fullmatch("[A-Z0-9]{2,10}", value):
+                    continue
+                raw = value
+            else:
+                raw = value
+            if len(raw) > 500 or not norm(raw) or norm(raw) not in text:
+                continue
+            field = suggestions[key]
+            source = dict(pdf_page=p["page"], content_id=content_id)
+            same = next((c for c in field["candidates"] if norm(c["value"]) == norm(value)), None)
+            if same:
+                same["sources"].append(source)
+            else:
+                field["candidates"].append(dict(value=value, raw_text=raw, sources=[source]))
+            field["status"] = "resolved" if len(field["candidates"]) == 1 else "uncertain"
+            if field["status"] == "uncertain":
+                field["issues"] = ["conflicting_candidates"]
+    return suggestions
+
+
+def native_prediction(info):
+    # Only explicit report headings; financial values and file names are never metadata.
+    lines = [x.strip() for x in info["raw_text"].splitlines() if x.strip()][:12]
+    names = [
+        x
+        for x in lines
+        if re.match(r"^(?:công ty|tổng công ty|ngân hàng|tập đoàn)\s+", x, re.I)
+        and "kiểm toán" not in x.casefold()
+    ]
+    years = [
+        (x, m[1])
+        for x in lines
+        if (
+            m := re.search(
+                r"\bnăm(?: tài chính)?(?: kết thúc ngày \d\d?[/.-]\d\d?[/.-])?\s*(20\d\d)\b",
+                x,
+                re.I,
+            )
+        )
+    ]
+    period, year = years[0] if len(set(x[1] for x in years)) == 1 else (None, None)
+    form = re.search(r"\bB\s*0([1239])\s*[-–]?\s*DN\b", " ".join(lines), re.I)
+    return Prediction(
+        company_name=names[0] if len(set(names)) == 1 else None,
+        reporting_year=int(year) if year else None,
+        period_text=period,
+        stock_ticker=None,
+        reporting_scope=None,
+        statement_type="B0" + form[1] if form else None,
+        content=info["output"],
+    )
+
+
+BUSY = {"queued", "processing", "indexing"}
+RETRYABLE = {"connect", "rate_limit", "truncated", "invalid_output", "quality"}
+STOP_CODES = {
+    "missing_key",
+    "configuration",
+    "budget",
+    "authentication",
+    "quota",
+    "token_limit",
+    "invalid_request",
+}
+
+
+def review_reason(page):
+    """Only local, checkable signals. Never insert values from another page."""
+    text = page["raw_text"]
+    if re.search(r"[a-zA-Z][\u0400-\u04ff]|[\u0400-\u04ff][a-zA-Z]", text):
+        return "mixed_script"
+    form = re.search(r"\bB\s*0([1239])\s*[-–]?\s*DN\b", text[:600], re.I)
+    if form and page["statement_type"] != "B0" + form[1]:
+        return "form_conflict"
+    if any(
+        re.fullmatch(r"[-−]\s+\d{1,3}(?:[.,]\d{3})+", v.strip())
+        for b in page["blocks"]
+        if b["type"] == "table"
+        for r in b["table"]["rows"]
+        for v in r
+    ):
+        return "spaced_sign"
+    return None
+
+
+def numeric_grid(page):
+    """Bind independent reads to row and column, including dashes and signs."""
+    return [
+        [
+            [
+                (j, v.strip())
+                for j, v in enumerate(row)
+                if re.fullmatch(r"[-+−–—()\d\s.,]+", v.strip())
+            ]
+            for row in b["table"]["rows"]
+        ]
+        for b in page["blocks"]
+        if b["type"] == "table"
+    ]
+
+
+def inventory(page):
+    form = page["statement_type"]
+    table = any(x["type"] == "table" for x in page["blocks"])
+    return dict(
+        page=page["page"],
+        statement_type=form,
+        classification="notes" if form == "B09" else "financial_statement" if form else "other",
+        description=page["raw_text"][:150],
+        has_financial_table=table,
+        has_notes_text=form == "B09",
+        uncertainty=bool(page["warnings"]),
+        selected=True,
+        reason="full_document",
+        method=page["model"],
+        extraction_status="valid",
+    )
+
+
+class DocumentJobs:
+    """The document file is the durable queue. One coordinator owns a bounded page pool."""
+
+    def __init__(self, store, *, workers=None, publish=None):
+        self.store = store
+        self.workers = workers or int(os.getenv("DACNTT_OCR_CONCURRENCY", "4"))
+        if not 1 <= self.workers <= 12:
+            raise ValueError("DACNTT_OCR_CONCURRENCY must be 1..12")
+        self.publish = publish
+        self.api = Luna(store.root)
+        self.wake = threading.Event()
+        self.stop = threading.Event()
+        self.pool = ThreadPoolExecutor(self.workers, thread_name_prefix="pdf-page")
+        self.queue = []
+        self.control_flag = threading.Event()
+        self.active = None
+        with store.lock:
+            for identifier in store.identifiers():
+                doc = store.load(identifier)
+                if doc.get("stage") in BUSY:
+                    for p in doc["pages"]:
+                        if p.get("sending"):
+                            p.update(state="uncertain", error="interrupted_request")
+                    if self._halt(doc):
+                        continue
+                    self._state(doc, "queued")
+                    self.queue.append(identifier)
+                elif not doc.get("stage") and (doc.get("job") or {}).get("state") in (
+                    "queued",
+                    "processing",
+                ):
+                    doc["state"] = "interrupted"
+                    doc["job"].update(state="interrupted", error="application_interrupted")
+                    store.save(doc)
+                elif doc.get("stage") == "uploaded":
+                    self.submit(identifier, doc["metadata_revision"], str(uuid4()))
+        self.worker = threading.Thread(target=self._loop, name="document-coordinator", daemon=True)
+        self.worker.start()
+
+    def close(self):
+        if self.stop.is_set():
+            return
+        self.stop.set()
+        self.control_flag.set()
+        self.wake.set()
+        self.worker.join()
+        self.pool.shutdown()
+        self.api.close()
+
+    def _state(self, doc, stage, phase=None, error=None):
+        doc.update(
+            stage=stage,
+            qa_ready=stage == "ready",
+            state={
+                "ready": "completed",
+                "needs_confirmation": "needs_metadata",
+                "indexing": "processing",
+                "paused": "interrupted",
+                "cancelled": "interrupted",
+            }.get(stage, stage),
+        )
+        job = doc["job"]
+        job.update(
+            state=doc["state"],
+            updated_at=now(),
+            revision=job["revision"] + 1,
+            error=dict(code=error, message="Chưa xử lý xong tài liệu.", retryable=True)
+            if error
+            else None,
+        )
+        if phase:
+            job["phase"] = phase
+        job["page_errors"] = [
+            dict(pdf_page=p["pdf_page"], code=p["error"], phase="extraction", retryable=True)
+            for p in doc["pages"]
+            if p.get("error")
+        ]
+        job["progress"] = {
+            "extraction": dict(
+                completed_pages=sum(p["state"] in ("completed", "cached") for p in doc["pages"]),
+                selected_pages=doc["page_count"],
+            )
+        }
+        doc["_attempts"][job["id"]]["job"] = deepcopy(job)
+        self.store.save(doc)
+
+    def submit(self, identifier, revision, key, operation="extract"):
+        with self.store.lock:
+            doc = self.store.load(identifier)
+            for attempt in doc["_attempts"].values():
+                if attempt["key"] == key:
+                    if attempt["revision"] != revision:
+                        fail(409, "metadata_revision_conflict", "Thông tin đã đổi.")
+                    return attempt["job"], 200
+            if revision != doc["metadata_revision"]:
+                fail(409, "metadata_revision_conflict", "Thông tin đã đổi.")
+            if doc.get("stage") in BUSY:
+                fail(409, "job_active", "Đang xử lý tài liệu.")
+            if any(p.get("sending") or p["state"] == "uncertain" for p in doc.get("pages", [])):
+                fail(409, "unknown_cost", "Cần xác nhận thử lại từng trang có phí chưa rõ.")
+            if doc.get("qa_ready") and operation != "reprocess":
+                return doc["job"], 200
+            if not doc.get("stage") and doc.get("latest_result") and operation != "reprocess":
+                fail(409, "saved_version", "Đã có phiên dữ liệu. Chọn xử lý lại nếu cần.")
+            job = dict(
+                id=str(uuid4()),
+                operation="extract",
+                metadata_revision=revision,
+                revision=0,
+                started_at=now(),
+                concurrency=self.workers,
+                recheck=operation == "reprocess",
+            )
+            doc["job"] = job
+            doc["_attempts"][job["id"]] = dict(key=key, revision=revision)
+            doc["pages"] = doc.get("pages") or [
+                dict(pdf_page=n, state="pending") for n in range(1, doc["page_count"] + 1)
+            ]
+            doc["latest_result"] = None
+            self._state(doc, "queued", "inspection")
+            self.queue.append(identifier)
+            self.wake.set()
+            return job, 202
+
+    def control(self, identifier, action, page=None):
+        with self.store.lock:
+            doc = self.store.load(identifier)
+            stage = doc.get("stage")
+            if (
+                action in ("pause", "cancel")
+                and stage == "indexing"
+                and doc["state"] == "completed"
+            ):
+                fail(409, "finalizing", "Đang công bố kết quả.")
+            if action in ("pause", "cancel"):
+                if stage not in BUSY and not (stage == "paused" and action == "cancel"):
+                    fail(409, "inactive", "Tài liệu không chạy.")
+                if self.active == identifier:
+                    self.control_flag.set()
+                    doc["job"]["stop_requested"] = action
+                    self.store.save(doc)
+                else:
+                    if identifier in self.queue:
+                        self.queue.remove(identifier)
+                    self._state(doc, "paused" if action == "pause" else "cancelled")
+            elif action == "reprocess":
+                if any(p.get("sending") for p in doc.get("pages", [])):
+                    fail(409, "unknown_cost", "Xác nhận thử lại từng trang bị gián đoạn trước.")
+                self.submit(identifier, doc["metadata_revision"], str(uuid4()), "reprocess")
+            else:
+                if not stage or stage in BUSY | {"ready", "needs_confirmation"}:
+                    fail(409, "invalid_state", "Chưa thể tiếp tục phiên này.")
+                if page is not None:
+                    if page < 1 or page > len(doc["pages"]):
+                        fail(404, "page", "Không có trang này.")
+                    item = doc["pages"][page - 1]
+                    if action != "retry" or item["state"] not in ("failed", "uncertain"):
+                        fail(409, "invalid_page", "Chỉ thử lại trang có lỗi.")
+                    if item.get("error") == "cache_invalid":
+                        bad = safe_path(
+                            self.store.directory(identifier), "pages", STRATEGY, f"{page}.json"
+                        )
+                        if bad.exists():
+                            bad.rename(bad.with_suffix(f".{uuid4().hex}.invalid"))
+                    item.update(state="pending", sending=False, error=None)
+                doc["job"].pop("stop_requested", None)
+                doc["job"]["only_page"] = page
+                self._state(doc, "queued")
+                self.queue.append(identifier)
+                self.wake.set()
+            return self.store.public(self.store.load(identifier))
+
+    def _loop(self):
+        while not self.stop.is_set():
+            with self.store.lock:
+                identifier = self.queue.pop(0) if self.queue else None
+                if not identifier:
+                    self.wake.clear()
+                self.active = identifier
+                self.control_flag.clear()
+            if not identifier:
+                self.wake.wait(timeout=1)
+                continue
+            current_id = self.store.load(identifier)["job"]["id"]
+            try:
+                self._run(identifier)
+            except Exception as exc:
+                with self.store.lock:
+                    doc = self.store.load(identifier)
+                    if doc["job"]["id"] == current_id:
+                        self._state(
+                            doc, "failed", error=doc["job"]["phase"] + "_" + type(exc).__name__
+                        )
+            finally:
+                with self.store.lock:
+                    self.active = None
+
+    def _run(self, identifier):
+        store = self.store
+        started = time.perf_counter()
+        with store.lock:
+            doc = store.load(identifier)
+            job = doc["job"]
+            attempt = job["id"]
+            self._state(doc, "processing", "extraction")
+        path = store.file(identifier)
+        content = doc["content_id"]
+        with path.open("rb") as stream:
+            if "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest() != content:
+                raise ValueError("pdf_content_changed")
+        cache = safe_path(store.directory(identifier), "pages", STRATEGY)
+        cache.mkdir(parents=True, exist_ok=True)
+        blocked = threading.Event()
+
+        def stopped():
+            return self.control_flag.is_set() or self.stop.is_set()
+
+        def update(number, **fields):
+            with store.lock:
+                current = store.load(identifier)
+                if current["job"]["id"] != attempt:
+                    raise OcrError("cancelled")
+                current["pages"][number - 1].update(fields)
+                self._state(current, current["stage"])
+
+        def page_work(row):
+            n = row["pdf_page"]
+            try:
+                return self._extract(
+                    path,
+                    cache,
+                    content,
+                    row,
+                    job.get("only_page"),
+                    update,
+                    stopped,
+                    blocked,
+                    job.get("recheck", False),
+                )
+            except OcrError as exc:
+                if exc.code in STOP_CODES:
+                    blocked.set()
+                if exc.code in ("timeout", "network"):
+                    update(n, state="uncertain", error=exc.code, sending=True)
+                elif exc.code != "cancelled":
+                    update(n, state="failed", error=exc.code, sending=False)
+            except Exception as exc:
+                pending_call = store.load(identifier)["pages"][n - 1].get("sending", False)
+                update(
+                    n,
+                    state="uncertain" if pending_call else "failed",
+                    error=type(exc).__name__,
+                    sending=pending_call,
+                )
+            return None
+
+        pages = {}
+        pending = iter(doc["pages"])
+        futures = {}
+        while True:
+            while len(futures) < self.workers and not stopped():
+                row = next(pending, None)
+                if row is None:
+                    break
+                futures[self.pool.submit(page_work, row)] = row["pdf_page"]
+            if not futures:
+                break
+            for future in wait(futures, return_when=FIRST_COMPLETED).done:
+                n = futures.pop(future)
+                page = future.result()
+                if page:
+                    pages[n] = page
+        with store.lock:
+            doc = store.load(identifier)
+            if self._halt(doc):
+                return
+            ordered = [pages[i] for i in sorted(pages)]
+            if len(pages) != doc["page_count"]:
+                self._state(doc, "partial" if pages else "failed", error="incomplete_pages")
+                return
+            self._state(doc, "processing", "metadata")
+            if not doc["metadata"]["accepted"]:
+                doc["metadata"]["suggestions"] = metadata_for(ordered, content)
+                if not store.auto_accept(doc):
+                    self._state(doc, "needs_confirmation")
+                    return
+            metadata = doc["metadata"]["values"]
+            job = doc["job"]
+            job["metadata_revision"] = doc["metadata_revision"]
+            self._state(doc, "indexing", "canonical")
+        alias = filing_alias(identifier, metadata)
+        for p in ordered:
+            p["document_id"] = alias
+            p.pop("prediction")
+
+        def progress(name):
+            with store.lock:
+                current = store.load(identifier)
+                self._state(current, "indexing", name)
+
+        result = build_document_index(store, identifier, attempt, metadata, ordered, progress)
+        with store.lock:
+            doc = store.load(identifier)
+            if self._halt(doc):
+                return
+            saved = dict(
+                document_id=identifier,
+                attempt_id=attempt,
+                metadata_revision=doc["metadata_revision"],
+                metadata=metadata,
+                config=STRATEGY,
+                model=MODEL,
+                created_at=job["started_at"],
+                snapshot_revision=1,
+                inventory=list(map(inventory, ordered)),
+                items=result["items"],
+                records=[],
+                invalid_pages=[],
+                notes={},
+            )
+            target = snapshot_path(store, doc, attempt)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            atomic_json(target, saved)
+            doc["latest_result"] = dict(
+                attempt_id=attempt, metadata_revision=doc["metadata_revision"]
+            )
+            doc["_index"] = {k: v for k, v in result.items() if k != "items"}
+            doc["job"]["timings_ms"] = result.get("timings_ms", {})
+            doc["job"]["elapsed_ms"] = round(1000 * (time.perf_counter() - started))
+            if self.publish:
+                # Make only the pinned graph visible. Chat remains gated until publication.
+                doc["state"] = "completed"
+                doc["_attempts"][attempt]["job"]["state"] = "completed"
+            self.store.save(doc)
+        if self.publish:
+            self.publish(identifier, attempt)
+        with store.lock:
+            doc = store.load(identifier)
+            if not self._halt(doc):
+                self._state(doc, "ready", "ready")
+
+    def _halt(self, doc):
+        action = doc["job"].get("stop_requested")
+        if action:
+            self._state(doc, "paused" if action == "pause" else "cancelled")
+            return True
+        return self.stop.is_set()
+
+    def _extract(self, path, cache, content, row, only, update, stopped, blocked, recheck=False):
+        n = row["pdf_page"]
+        key = digest([content, n, STRATEGY])
+        file = safe_path(cache, str(n) + ".json")
+        prior = None
+        if file.exists():
+            try:
+                entry = json.loads(file.read_bytes())
+                page = entry["page"]
+                if entry["key"] != key or page["page"] != n or digest(page) != entry["sha256"]:
+                    raise OcrError("cache_invalid")
+            except (ValueError, TypeError, KeyError):
+                raise OcrError("cache_invalid") from None
+            reason = review_reason(page) if recheck else None
+            previous = page.get("recovery", {})
+            if previous and (
+                reason != "mixed_script" or previous.get("prompt") == digest(REVIEW_PROMPT)
+            ):
+                reason = None
+            if not reason:
+                update(
+                    n,
+                    state="cached",
+                    method=entry["method"],
+                    error=None,
+                    sending=False,
+                    warnings=page["warnings"],
+                )
+                return page
+            if only and only != n:
+                return None
+            prior = page
+        if row["state"] in ("completed", "cached") and not file.exists():
+            update(n, state="uncertain", error="cache_missing", sending=True)
+            return None
+        if row.get("sending") or row["state"] == "uncertain":
+            update(n, state="uncertain", error="interrupted_request")
+            return None
+        if row.get("error") == "cache_invalid" or (only and only != n):
+            return None
+        started = time.perf_counter()
+        update(n, state="rendering", error=None)
+        info = inspect_page(path, n, 150)
+        method = info["route"]
+        metrics = dict(inspection=round((time.perf_counter() - started) * 1000))
+        update(n, state="extracting", method=method, reason=info["reason"])
+        recovery = prior is not None
+        for trial in range(3):
+            if stopped():
+                raise OcrError("cancelled")
+            try:
+                png = None
+                if method == "vision":
+                    if blocked.is_set():
+                        raise OcrError("provider_paused")
+
+                    dpi = 200 if recovery else 150
+                    if recovery and prior and prior["geometry"].get("dpi", 0) >= dpi:
+                        dpi = 250
+                    t = time.perf_counter()
+                    if recovery:
+                        info = dict(inspect_page(path, n, dpi), route="vision")
+                    rotate = bool(
+                        prior
+                        and review_reason(prior) == "form_conflict"
+                        and not numeric_grid(prior)
+                    )
+                    if rotate:
+                        # An unrecognised form on a prose scan may be upside down.
+                        # Try reversed reading orientation, never reuse coordinates in this frame.
+                        png = render_page(path, n, dpi, rotation=180)
+                        info["geometry"]["ocr_rotation"] = 180
+                    else:
+                        png = render_page(path, n, dpi)
+                    metrics["render"] = round((time.perf_counter() - t) * 1000)
+                    update(n, state="extracting", dpi=dpi, retries=trial, method=method)
+                    t = time.perf_counter()
+                    raw = self.api.read(
+                        content,
+                        n,
+                        png,
+                        "original" if recovery else "high",
+                        SCHEMA,
+                        cancelled=lambda: stopped() or blocked.is_set(),
+                        before_send=lambda call: update(n, sending=True, request=call),
+                    )
+                    metrics["vision"] = round((time.perf_counter() - t) * 1000)
+                    atomic_json(
+                        cache / f"{n}-{uuid4().hex}.raw.json",
+                        dict(
+                            key=key,
+                            dpi=dpi,
+                            rotation=180 if rotate else 0,
+                            prompt=digest(REVIEW_PROMPT) if recovery else VERSION,
+                            prediction=raw,
+                        ),
+                    )
+                    prediction = Prediction.model_validate(raw)
+                else:
+                    prediction = native_prediction(info)
+                update(n, state="validating")
+                t = time.perf_counter()
+                page = refined_page(
+                    prediction.content,
+                    document_id=content,
+                    page=n,
+                    model=MODEL if method == "vision" else method,
+                    prompt_version=VERSION,
+                    inspection=info,
+                    statement_type=prediction.statement_type,
+                    image_png=None if info["geometry"].get("ocr_rotation") else png,
+                )
+                if "missing_statement_table" in page["warnings"]:
+                    raise ValueError("missing_statement_table")
+                page["prediction"] = prediction.model_dump(exclude={"content"})
+                issue = review_reason(page)
+                if issue and prior is None:
+                    if trial < 2:
+                        prior = page
+                        recovery = True
+                        method = "vision"
+                        update(n, state="retry", error=issue, sending=False)
+                        continue
+                    if issue not in page["warnings"]:
+                        page["warnings"].append(issue)
+                if prior:
+                    reason = review_reason(prior)
+                    original = digest(prior)
+                    atomic_json(cache / f"{n}-{original}.previous.json", prior)
+                    if numeric_grid(page) != numeric_grid(prior):
+                        # A disputed sign must never create a new usable financial fact.
+                        if reason != "spaced_sign":
+                            raise OcrError("conflicting_cells")
+                        page = deepcopy(prior)
+                        page["warnings"].append("conflicting_sign")
+                    if issue and issue not in page["warnings"]:
+                        page["warnings"].append(issue)
+                    page["recovery"] = dict(
+                        reason=reason, prior_sha256=original, dpi=dpi, prompt=digest(REVIEW_PROMPT)
+                    )
+                metrics["validation"] = round((time.perf_counter() - t) * 1000)
+                atomic_json(file, dict(key=key, page=page, method=method, sha256=digest(page)))
+                update(
+                    n,
+                    state="completed",
+                    error=None,
+                    sending=False,
+                    warnings=page["warnings"],
+                    timings_ms=metrics,
+                )
+                return page
+            except (OcrError, ValueError, ValidationError) as exc:
+                error = exc if isinstance(exc, OcrError) else OcrError("quality")
+                if error.code not in RETRYABLE or trial == 2 or error.delay > 120:
+                    raise error from None
+                if error.code in ("quality", "truncated", "invalid_output"):
+                    if recovery:
+                        raise error from None
+                    recovery = True
+                    method = "vision"
+                update(n, state="retry", error=error.code, sending=False)
+                if self.control_flag.wait(max(error.delay, 2**trial + random.random())):
+                    raise OcrError("cancelled") from None

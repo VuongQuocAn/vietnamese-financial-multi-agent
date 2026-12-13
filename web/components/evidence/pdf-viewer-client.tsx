@@ -7,7 +7,8 @@ import {
   ExternalLink,
   Maximize,
 } from "lucide-react";
-import { Document, Page, pdfjs } from "react-pdf";
+import { Page, pdfjs } from "react-pdf";
+import { pdfHighlight, locationLabels } from "@/lib/evidence";
 import type { PdfViewerProps } from "./pdf-viewer";
 
 // Resolve the worker from the same installed PDF.js version as React-PDF.
@@ -16,13 +17,56 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url,
 ).toString();
 
+// Only one idle document survives navigation. A task owns its worker and PDF
+// buffers; destroy it on eviction. Unfinished stale fetches get no idle cache.
+type Task = ReturnType<typeof pdfjs.getDocument>;
+type Pdf = Awaited<Task["promise"]>;
+type Handle = { task: Task; url: string; loaded: boolean; expiry?: number };
+let idle: Handle | undefined;
+
+function dispose(handle: Handle) {
+  window.clearTimeout(handle.expiry);
+  if (idle === handle) idle = undefined;
+  void handle.task.destroy().catch(() => {});
+}
+function acquire(url: string): Handle {
+  if (idle?.url === url) {
+    const hit = idle;
+    idle = undefined;
+    window.clearTimeout(hit.expiry);
+    return hit;
+  }
+  // On local scans, PDF.js fetched the full response plus overlapping
+  // ranges. Chromium also received 204 for the first range at offset zero.
+  // Keep the normal streaming reader, without concurrent range fetches.
+  const task = pdfjs.getDocument({ url, disableRange: true });
+  return { url, task, loaded: false };
+}
+function release(handle: Handle) {
+  if (handle.task.destroyed) return;
+  if (idle) dispose(idle);
+  idle = handle;
+  handle.expiry = window.setTimeout(
+    () => dispose(handle),
+    handle.loaded ? 60000 : 0,
+  );
+}
+
 export default function PdfViewerClient({
   documentId,
   embedded = false,
+  location,
   page,
   onPageChange,
 }: PdfViewerProps) {
-  const [total, setTotal] = useState(0);
+  const [pdf, setPdf] = useState<Pdf | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [rendered, setRendered] = useState("");
+  const [renderError, setRenderError] = useState("");
+  const total = pdf?.numPages ?? 0;
+  const lastPage = useRef<Awaited<ReturnType<Pdf["getPage"]>> | null>(null);
+  const marker = useRef<HTMLSpanElement>(null);
+  const highlight = pdfHighlight(location);
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -32,13 +76,32 @@ export default function PdfViewerClient({
   const current = Math.max(1, Math.min(total || 1, Math.trunc(page) || 1));
   const file = `/api/documents/${encodeURIComponent(documentId)}/file`;
 
+  const renderKey = [current, width, zoom, loadAttempt].join(":");
+  useEffect(() => {
+    let live = true;
+    const handle = acquire(file + "?viewer=true");
+    handle.task.promise
+      .then((document) => {
+        handle.loaded = true;
+        if (live) setPdf(document);
+      })
+      .catch((error) => {
+        if (!live) return;
+        dispose(handle);
+        if (error?.status === 204 && loadAttempt === 0) setLoadAttempt(1);
+        else setFailed(true);
+      });
+    return () => {
+      live = false;
+      release(handle);
+    };
+  }, [file, loadAttempt]);
+
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
     const observer = new ResizeObserver(([entry]) =>
-      setWidth(
-        Math.max(1, Math.floor(entry.contentRect.width) - (embedded ? 0 : 32)),
-      ),
+      setWidth(Math.max(0, Math.floor(entry.contentRect.width))),
     );
     observer.observe(element);
     return () => observer.disconnect();
@@ -51,6 +114,19 @@ export default function PdfViewerClient({
   useEffect(() => {
     viewport.current?.scrollTo(0, 0);
   }, [current]);
+
+  useEffect(() => {
+    const pane = viewport.current;
+    const mark = marker.current;
+    if (!pane || !mark || rendered !== renderKey) return;
+    const box = mark.getBoundingClientRect(),
+      view = pane.getBoundingClientRect();
+    pane.scrollBy({
+      left: box.left - view.left + (box.width - pane.clientWidth) / 2,
+      top:
+        box.top - view.top + Math.min(0, (box.height - pane.clientHeight) / 2),
+    });
+  }, [location, rendered, renderKey]);
 
   function change(next: number) {
     onPageChange(Math.max(1, Math.min(total, next)));
@@ -188,62 +264,74 @@ export default function PdfViewerClient({
         </p>
       )}
       <div ref={viewport} className="pdf-viewport">
-        <Document
-          key={loadAttempt}
-          file={`${file}?viewer=true`}
-          suspense={false}
-          onLoadSuccess={({ numPages }) => setTotal(numPages)}
-          onLoadError={(error) => {
-            setTotal(0);
-            // A no-content response cannot contain a PDF. Retry this transient
-            // failure once; subsequent failures remain visible for manual retry.
-            if (
-              "status" in error &&
-              error.status === 204 &&
-              loadAttempt === 0
-            ) {
-              setLoadAttempt(1);
-            }
-          }}
-          loading={<p role="status">Đang tải PDF…</p>}
-          error={
-            <div>
-              <p role="alert">
-                Không tải được PDF. Hãy thử lại hoặc dùng liên kết “Mở PDF gốc”.
-              </p>
-              <button
-                className="button"
-                onClick={() => setLoadAttempt((n) => n + 1)}
-              >
-                Thử tải PDF lại
-              </button>
-            </div>
-          }
-        >
-          {embedded && total > 0 && current !== page ? (
+        {failed ? (
+          <div>
             <p role="alert">
-              Trang trích dẫn {page} nằm ngoài phạm vi PDF gốc ({total} trang).
+              Không tải được PDF. Hãy thử lại hoặc dùng liên kết “Mở PDF gốc”.
             </p>
-          ) : (
-            width > 0 &&
-            total > 0 && (
-              <Page
-                key={current}
-                suspense={false}
-                pageNumber={current}
-                width={width * zoom}
-                renderTextLayer={false}
-                renderAnnotationLayer={false}
-                loading={<p role="status">Đang dựng trang {current}…</p>}
-                error={
-                  <p role="alert">
-                    Không dựng được trang PDF. Hãy dùng liên kết “Mở PDF gốc”.
-                  </p>
-                }
-              />
-            )
-          )}
-        </Document>
+            <button
+              className="button"
+              onClick={() => {
+                setFailed(false);
+                setLoadAttempt((n) => n + 1);
+              }}
+            >
+              Thử tải PDF lại
+            </button>
+          </div>
+        ) : !pdf ? (
+          <p role="status">Đang tải PDF…</p>
+        ) : embedded && current !== page ? (
+          <p role="alert">
+            Trang trích dẫn {page} nằm ngoài phạm vi PDF gốc ({total} trang).
+          </p>
+        ) : renderError === renderKey ? (
+          <p role="alert">
+            Không dựng được trang PDF. Hãy dùng liên kết “Mở PDF gốc”.
+          </p>
+        ) : (
+          width > 0 && (
+            <Page
+              key={current}
+              pdf={pdf}
+              suspense={false}
+              pageNumber={current}
+              width={width * zoom}
+              devicePixelRatio={Math.min(window.devicePixelRatio, 2)}
+              renderTextLayer={false}
+              renderAnnotationLayer={false}
+              onRenderSuccess={(loaded) => {
+                if (
+                  lastPage.current &&
+                  lastPage.current.pageNumber !== loaded.pageNumber
+                )
+                  lastPage.current.cleanup();
+                lastPage.current = loaded;
+                setRendered(renderKey);
+              }}
+              onRenderError={() => setRenderError(renderKey)}
+              loading={<p role="status">Đang dựng trang {current}…</p>}
+              error={
+                <p role="alert">
+                  Không dựng được trang PDF. Hãy dùng liên kết “Mở PDF gốc”.
+                </p>
+              }
+            >
+              {location && highlight && rendered === renderKey && (
+                <span
+                  ref={marker}
+                  role="img"
+                  aria-label={
+                    "Vị trí " + locationLabels[location.level] + " trên PDF"
+                  }
+                  className="pdf-highlight"
+                  data-level={location.level}
+                  style={highlight}
+                />
+              )}
+            </Page>
+          )
+        )}
       </div>
     </div>
   );

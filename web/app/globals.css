@@ -292,3 +292,16 @@ dialog::backdrop {
 .paused *::before {
   animation-play-state: paused !important;
 }
+
+.pdf-viewport .react-pdf__Page {
+  width: max-content;
+  margin-inline: auto;
+}
+.pdf-highlight {
+  position: absolute;
+  pointer-events: none;
+  outline: 2px solid #ca5907;
+  box-shadow: 0 0 0 4px #fff9;
+  border-radius: 2px;
+  background: #ffcf333d;
+}

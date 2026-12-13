@@ -456,6 +456,7 @@ class Store:
             resolved TEXT, state TEXT, created REAL, result TEXT,
             UNIQUE(session, client_key));
         CREATE TABLE IF NOT EXISTS report_sessions(session TEXT PRIMARY KEY, document TEXT, attempt TEXT, filing TEXT);
+        CREATE TABLE IF NOT EXISTS pinned_sessions(session TEXT,document TEXT, PRIMARY KEY(session,document));
         CREATE TABLE IF NOT EXISTS events(
             seq INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT, payload TEXT);
         """)
@@ -526,6 +527,9 @@ class Store:
             )
             if report:
                 self.db.execute(
+                    "INSERT INTO pinned_sessions VALUES (?,?)", (row["id"], report["document"])
+                )
+                self.db.execute(
                     "INSERT INTO report_sessions VALUES(?,?,?,?)",
                     (row["id"], report["document"], report["attempt"], report["filing"]),
                 )
@@ -589,10 +593,18 @@ class Store:
                 raise HTTPException(409, "Phiên đang xử lý một câu hỏi")
             if document:
                 self.attach(session, document)
+            if hasattr(self, "documents"):
+                from .api.chat_attachments import sync_attachment
+
+                for selection in self.reports(session):
+                    sync_attachment(self, self.documents.load(selection["document"]))
             attached = self.reports(session)
             ready = [r for r in attached if r["attempt"]]
-            if len(attached) > 1 and not ready:
-                raise HTTPException(409, "Các báo cáo đang xử lý. Hãy gửi khi có báo cáo sẵn sàng.")
+            if len(attached) > 1 and len(ready) != len(attached):
+                raise HTTPException(
+                    409,
+                    "Các báo cáo đang xử lý. Chờ tất cả báo cáo sẵn sàng hoặc bỏ tài liệu chưa xử lý.",
+                )
             report = next(iter(ready or attached), {})
             selected = (
                 model
@@ -1263,6 +1275,8 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         try:
             async with documents.router.lifespan_context(documents):
                 app.state.cloud = CloudIndex(app.state.demo, documents.state.store)
+                app.state.demo.store.documents = documents.state.store
+                documents.state.publish = app.state.cloud.sync_document
                 stop = asyncio.Event()
 
                 async def monitor():
@@ -1284,6 +1298,7 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
                 finally:
                     stop.set()
                     await worker
+                    await asyncio.to_thread(documents.state.jobs.close)
                     await asyncio.to_thread(app.state.cloud.close)
         finally:
             app.state.demo.close()
@@ -1317,6 +1332,11 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         filing = next(iter(resolver.metadata))
         scope = dict(document=str(document), attempt=str(attempt), filing=filing)
         if action == "chat":
+            current = documents.state.store.load(str(document))
+            if "stage" in current and (
+                not current["qa_ready"] or current["latest_result"]["attempt_id"] != str(attempt)
+            ):
+                raise HTTPException(409, "Phiên chưa sẵn sàng hoặc đã có phiên xử lý mới.")
             session = app.state.demo.store.create_session(scope)
             return {"url": "/?session=" + session["id"]}
         from urllib.parse import urlencode
@@ -1356,6 +1376,10 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         store = app.state.demo.store
         with store.lock, store.db:
             store.db.execute(
+                "DELETE FROM pinned_sessions WHERE session=? AND document=?",
+                (str(session), str(document)),
+            )
+            store.db.execute(
                 "DELETE FROM report_sessions WHERE session=? AND document=?",
                 (str(session), str(document)),
             )
@@ -1378,7 +1402,8 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
             coverage["started_at"] = read_result(
                 documents.state.store, str(document), row["attempt"]
             )["created_at"]
-        return dict(row, coverage=coverage)
+        doc = documents.state.store.load(str(document))
+        return dict(row, coverage=coverage, qa_ready=doc.get("qa_ready", row["stage"] == "ready"))
 
     @app.post("/api/attachments/{document}/retry")
     def retry_attachment(document: UUID):
@@ -1395,7 +1420,12 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
                 store.db.execute(
                     "INSERT INTO attachments(document,stage) VALUES(?, 'waiting')", (identifier,)
                 )
-            if (not row or row["stage"] != "error") and doc["state"] in {
+            if "stage" in doc and doc["stage"] in ("paused", "cancelled", "partial", "failed"):
+                try:
+                    documents.state.jobs.control(identifier, "resume")
+                except DocumentError as exc:
+                    raise HTTPException(exc.status, exc.message) from exc
+            elif (not row or row["stage"] != "error") and doc["state"] in {
                 "uploaded",
                 "partial",
                 "failed",
@@ -1412,7 +1442,7 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
                 "UPDATE attachments SET stage='waiting',error=NULL WHERE document=?", (identifier,)
             )
             store.db.execute(
-                "UPDATE report_sessions SET attempt=NULL,filing=NULL WHERE document=?",
+                "UPDATE report_sessions SET attempt=NULL,filing=NULL WHERE document=? AND NOT EXISTS (SELECT 1 FROM pinned_sessions p WHERE p.session=report_sessions.session AND p.document=report_sessions.document)",
                 (identifier,),
             )
         return {"saved": True}
@@ -1434,8 +1464,20 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         name, value, level = ref["filing"], ref["source_value"], "source"
         if scope:
             name = documents.state.store.load(scope["document"])["filename"]
+        from .api.cloud_index import source_location
+        from .api.document_index import citation_page
+
         parts = ref["pointer"].split("/")
-        if "rows" in parts:
+        location = None
+        page = None
+        if scope:
+            pinned = documents.state.store.root / "eo" / scope["document"] / scope["attempt"]
+            try:
+                page = citation_page(pinned, ref)
+                location = source_location(page, ref["pointer"]) if page else None
+            except (ValueError, KeyError, OSError) as exc:
+                raise HTTPException(409, "Trang nguồn khác phiên đã ghim") from exc
+        if "rows" in parts and page is None:
             resolver = (
                 resolver_at(
                     documents.state.store.root / "eo" / scope["document"] / scope["attempt"]
@@ -1447,12 +1489,13 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
             if filing.descriptor.json_pages.get(ref["page"]) != ref["page_sha256"]:
                 raise HTTPException(409, "Trang nguồn khác phiên đã ghim")
             page = filing.catalog.json_sources[ref["page_sha256"]]
+        if "rows" in parts:
             stop = parts.index("rows")
             table = resolve_pointer(page, "/".join(parts[:stop]))
             value = dict(columns=table["columns"], rows=[table["rows"][int(parts[stop + 1])]])
             level = "row"
         return JSONResponse(
-            dict(name=name, value=value, level=level),
+            dict(name=name, value=value, level=level, location=location),
             headers={"Cache-Control": "private, max-age=86400, immutable"},
         )
 

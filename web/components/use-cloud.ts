@@ -75,7 +75,15 @@ export function useCloud(key: string, runId = "", session = "") {
             ? old
             : { key: stamp, entry },
         );
-        timer = window.setTimeout(poll, data.indexing ? 2000 : 30000);
+        timer = window.setTimeout(
+          poll,
+          data.indexing ||
+            data.pending?.some((p) =>
+              ["processing", "queued", "indexing"].includes(p.status),
+            )
+            ? 2000
+            : 30000,
+        );
       } catch (error) {
         if (!signal.aborted)
           set({

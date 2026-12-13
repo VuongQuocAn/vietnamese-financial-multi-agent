@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { Component, Suspense, type ReactNode } from "react";
 
 export type PdfViewerProps = {
+  location?: import("@/lib/evidence").PdfLocation | null;
   documentId: string;
   embedded?: boolean;
   page: number;

@@ -20,7 +20,7 @@ Set-Location vietnamese-financial-multi-agent
 Copy-Item .env.example .env
 ```
 
-**Bạn có thể xem demo mà không cần API key.** Để hỏi câu mới, mở `.env` trong trình soạn thảo và điền `OPENAI_API_KEY`. Chỉ cần `GEMINI_API_KEY` nếu muốn OCR tài liệu mới. Các thao tác gọi nhà cung cấp có thể phát sinh phí. Giữ tệp này trên máy của bạn.
+**Bạn có thể xem demo mà không cần API key.** Để hỏi câu mới hoặc đọc bản scan, điền `OPENAI_API_KEY` trong `.env`. Web dùng GPT-6 Luna cho OCR, độc lập với model chat. Các thao tác gọi nhà cung cấp có thể phát sinh phí. Giữ tệp này trên máy của bạn.
 
 ```powershell
 docker compose up -d --build --wait
@@ -96,7 +96,15 @@ flowchart LR
 
 Lần đầu cần truy cập GitHub Releases và HNX. Backend xác minh SHA-256 theo [manifest truy xuất](src/core/runtime-assets.json) và [danh sách PDF](configs/web-library.json). Nếu tải lỗi, kiểm tra kết nối và log rồi chạy lại. Docker giữ cache và dữ liệu phiên trong hai volume riêng. Không cần cài Codex, Python hay Node.js trên máy để chạy bằng Docker.
 
-Khi tạo hội thoại mới, dùng **Chọn tài liệu** để đính kèm báo cáo cụ thể. Nếu không đính kèm, hệ thống tra cứu trong bộ báo cáo nghiên cứu. Đối với PDF mới, cần xử lý OCR và chuẩn bị đồ thị trước khi xem nguồn tương ứng.
+Khi tạo hội thoại mới, dùng **Chọn tài liệu** để đính kèm báo cáo cụ thể. Nếu không đính kèm, hệ thống tra cứu trong bộ báo cáo nghiên cứu. Bạn cũng có thể kéo một PDF vào hội thoại hoặc **Thư viện tài liệu**. Chỉ tải lên tài liệu được phép gửi đến nhà cung cấp. Trang cần Vision sẽ được gửi dưới dạng ảnh đến API OpenAI. Giới hạn mặc định là 50 MiB và 200 trang.
+
+### Xử lý PDF mới
+
+FinTrace kiểm tra lớp chữ và hình học từng trang. Trang đủ tin cậy được trích xuất tại máy. Trang scan hoặc có cấu trúc khó đọc được chuyển đến `gpt-6-luna`. Hệ thống lưu từng trang, yêu cầu xác nhận khi thiếu dữ liệu nhận diện và tự xây dựng bằng chứng, EF-EG cùng chỉ mục truy xuất. Chỉ hỏi đáp sau khi báo cáo sẵn sàng. Nếu một trang lỗi, mở chi tiết để tiếp tục. Khi chưa rõ một lần gọi đã bị tính phí hay chưa, chỉ thử lại trang đó sau khi kiểm tra chi phí.
+
+Trong `.env`, `DACNTT_OCR_CONCURRENCY` mặc định 4, phạm vi 1–12. Điều chỉnh `DACNTT_OCR_RPM` và `DACNTT_OCR_TPM` theo hạn mức của dự án. `DACNTT_OCR_BUDGET_USD` mặc định 1 USD cho toàn bộ OCR của thư viện, lưu qua lần khởi động lại, tách khỏi chi phí QA. Không chuyển sang model khác nếu gọi Luna thất bại.
+
+Trình xem đánh dấu vùng khi có tọa độ đáng tin cậy. Với bản scan thiếu căn cứ định vị, đối chiếu ô trích xuất và trang PDF gốc. Các cảnh báo đọc sai dấu, nhãn hoặc kỳ cần được kiểm tra trước khi dùng số liệu.
 
 Bản local chưa có cách ly tài khoản. Không mở cổng demo ra Internet. Dữ liệu OCR có thể sai hoặc thiếu. Câu trả lời có thể chỉ hoàn thành một phần hoặc bị chặn khi thiếu bằng chứng. Hãy đối chiếu số liệu quan trọng với tài liệu gốc. Các ví dụ và replay minh họa cách hệ thống hoạt động, không phải ước lượng độ chính xác chung.
 

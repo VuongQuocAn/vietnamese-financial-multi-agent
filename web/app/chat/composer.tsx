@@ -1,4 +1,4 @@
-import { useRef, useLayoutEffect, useState } from "react";
+import { useCallback, useRef, useLayoutEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -36,6 +36,18 @@ export function Composer({ chat }: { chat: ChatState }) {
   const input = useRef<HTMLInputElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [statuses, updateStatuses] = useState<Record<string, string>>({});
+  const onStatus = useCallback((id: string, message: string) => {
+    updateStatuses((prev) =>
+      prev[id] === message ? prev : { ...prev, [id]: message },
+    );
+  }, []);
+  const messages =
+    scope?.reports?.map((r) => statuses[r.document]).filter(Boolean) ?? [];
+  const summary =
+    messages.find((s) => s !== "Sẵn sàng hỏi đáp") ||
+    messages[0] ||
+    "Xem trạng thái";
   const disabled = sending || loading || busy;
   useLayoutEffect(() => {
     const el = text.current;
@@ -93,13 +105,16 @@ export function Composer({ chat }: { chat: ChatState }) {
           <details key={session} className="attached-reports">
             <summary>
               <FileText size={16} />
-              {scope.reports.length} báo cáo đính kèm<span>Xem trạng thái</span>
+              {scope.reports.length} báo cáo đính kèm
+              <span role="status">{summary}</span>
             </summary>
             <div>
               {scope.reports.map((r, i) => (
                 <Attachment
                   key={r.document}
                   id={r.document}
+                  session={session}
+                  onStatus={onStatus}
                   number={i + 1}
                   removeDisabled={disabled}
                   onRemove={() => removeReport(r.document)}
@@ -163,6 +178,11 @@ export function Composer({ chat }: { chat: ChatState }) {
               );
             })}
           </div>
+        )}
+        {files.length > 0 && (
+          <p className="upload-cost-note">
+            Trang cần OCR sẽ được gửi tới OpenAI và có thể phát sinh phí.
+          </p>
         )}
         <textarea
           ref={text}

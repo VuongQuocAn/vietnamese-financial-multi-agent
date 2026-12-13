@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { GripVertical, PanelLeft, PanelRight } from "lucide-react";
 
@@ -11,7 +12,10 @@ export function EvidenceLayout({
   children: ReactNode;
 }) {
   const [split, setSplit] = useState(45);
-  const [mobilePane, setMobilePane] = useState("evidence");
+  const pane = useSearchParams().get("pane");
+  const [mobilePane, setMobilePane] = useState(
+    pane === "pdf" ? "pdf" : "evidence",
+  );
   return (
     <>
       <div className="explorer-controls">

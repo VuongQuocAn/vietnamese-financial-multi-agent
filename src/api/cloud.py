@@ -357,6 +357,27 @@ class CloudIndex:
                 if rev in self.summaries:
                     self.summaries[rev] = dict(report.summary, status="unavailable")
 
+    def sync_document(self, identifier, attempt):
+        """Publish one completed upload without enumerating the research corpus."""
+        with self.catalog_lock:
+            doc = self.documents.load(identifier)
+            if (
+                doc["state"] != "completed"
+                or (doc.get("latest_result") or {}).get("attempt_id") != attempt
+            ):
+                return
+            report = self.local(doc, attempt)
+            with self.lock, self.db:
+                for rev, row in list(self.summaries.items()):
+                    if row["pin"].get("document") == identifier and rev != report.revision:
+                        del self.summaries[rev]
+                        self.cache.pop(rev, None)
+                        self.db.execute("DELETE FROM hits WHERE revision=?", (rev,))
+                if report.revision in self.summaries:
+                    return
+                self.summaries[report.revision] = report.summary
+            self.build(report)
+
     def refresh(self):
         # The mounted local document store is the visibility boundary. Enumerate latest
         # published attempts only. Explicit deep links may open an older pinned attempt.
@@ -396,6 +417,7 @@ class CloudIndex:
             with self.lock, self.db:
                 for rev in self.summaries.keys() - {r.revision for r in reports}:
                     del self.summaries[rev]
+                    self.cache.pop(rev, None)
                     self.db.execute("DELETE FROM hits WHERE revision=?", (rev,))
                 for report in reports:
                     if report.revision not in self.summaries:

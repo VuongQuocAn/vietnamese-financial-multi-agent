@@ -9,14 +9,16 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import Field
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from ..document_processing.metadata_preflight import MetadataModel, MetadataValues
+from ..document_processing.native_pdf import render_page
+from .document_jobs import DocumentJobs
 from .document_store import DocumentError, DocumentStore, fail, safe_path
 from .extraction_sessions import evidence_response, inventory_response, read_result, saved_pages
-from .metadata_service import compose_metadata_service
 from .preflight_jobs import PreflightJobs
 
 
@@ -116,18 +118,20 @@ def create_app(
     async def lifespan(app):
         store = DocumentStore(root, max_upload_bytes=upload_limit, max_pages=page_limit)
         with exclusive_writer(store):
-            adapter = None
-            actual_service, options = service, service_options or {}
-            if actual_service is None:
-                actual_service, adapter, options = compose_metadata_service(store)
-            jobs = PreflightJobs(store, actual_service, **options, **limits)
+            if service is None:
+                jobs = DocumentJobs(
+                    store,
+                    publish=lambda doc, attempt: getattr(app.state, "publish", lambda *_: None)(
+                        doc, attempt
+                    ),
+                )
+            else:
+                jobs = PreflightJobs(store, service, **(service_options or {}), **limits)
             app.state.store, app.state.jobs = store, jobs
             try:
                 yield
             finally:
                 jobs.close()
-                if adapter and not jobs.worker.is_alive():
-                    adapter.close()
 
     app = FastAPI(title="Financial AI API", version="0.1.0", lifespan=lifespan)
     app.add_middleware(BodyLimit, limit=upload_limit)
@@ -183,7 +187,10 @@ def create_app(
                     },
                 )
         response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
+        if response.status_code == 200 and request.url.path.endswith("/thumbnail"):
+            response.headers["Cache-Control"] = "private, max-age=3600"
+        else:
+            response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
@@ -218,9 +225,13 @@ def create_app(
                             fail(413, "upload_limit", "Tệp vượt giới hạn dung lượng upload.")
                         output.write(chunk)
                 if chat is None:
-                    doc, created = store.ingest_or_reuse(temporary, file.filename or "document.pdf")
+                    doc, created = await run_in_threadpool(
+                        store.ingest_or_reuse, temporary, file.filename or "document.pdf"
+                    )
                 else:
-                    doc, created = binder(temporary, file.filename or "document.pdf", chat)
+                    doc, created = await run_in_threadpool(
+                        binder, temporary, file.filename or "document.pdf", chat
+                    )
             finally:
                 temporary.unlink(missing_ok=True)
             try:
@@ -266,6 +277,10 @@ def create_app(
                     for key in ("company_name", "stock_ticker", "reporting_year")
                 }
             )
+            if "stage" in doc:
+                item.update(
+                    stage=doc["stage"], qa_ready=doc["qa_ready"], page_count=doc["page_count"]
+                )
             items.append(item)
         return dict(items=items, total=len(docs), offset=offset, limit=limit)
 
@@ -308,9 +323,38 @@ def create_app(
     @app.patch("/api/documents/{identifier}/metadata")
     def patch_metadata(identifier: str, payload: MetadataPatch, request: Request):
         store = request.app.state.store
-        return store.public(
-            store.patch(identifier, payload.metadata_revision, payload.confirmed, payload.values)
-        )
+        with store.lock:
+            doc = store.patch(
+                identifier, payload.metadata_revision, payload.confirmed, payload.values
+            )
+            jobs = request.app.state.jobs
+            if payload.confirmed and isinstance(jobs, DocumentJobs):
+                jobs.submit(identifier, doc["metadata_revision"], str(uuid4()))
+            return store.public(store.load(identifier))
+
+    @app.post("/api/documents/{identifier}/processing/{action}")
+    def control(
+        identifier: str,
+        action: Literal["pause", "resume", "cancel", "retry", "reprocess"],
+        request: Request,
+        pdf_page: int | None = Query(None, ge=1),
+    ):
+        return request.app.state.jobs.control(identifier, action, pdf_page)
+
+    @app.get("/api/documents/{identifier}/pages/{pdf_page}/thumbnail")
+    def thumbnail(identifier: str, pdf_page: int, request: Request):
+        from io import BytesIO
+
+        from PIL import Image
+
+        store = request.app.state.store
+        if not 1 <= pdf_page <= store.load(identifier)["page_count"]:
+            fail(404, "page", "Trang không tồn tại.")
+        with Image.open(BytesIO(render_page(store.file(identifier), pdf_page, 72))) as image:
+            image.thumbnail((156, 196))
+            buffer = BytesIO()
+            image.convert("RGB").save(buffer, format="JPEG", quality=74)
+        return Response(buffer.getvalue(), media_type="image/jpeg")
 
     @app.get("/api/documents/{identifier}/inventory")
     def inventory(identifier: str, request: Request, attempt_id: str):

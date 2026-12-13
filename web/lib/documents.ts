@@ -26,6 +26,7 @@ export type Suggestion = {
   issues: string[];
 };
 export type Job = {
+  stop_requested?: "pause" | "cancel";
   id: string;
   operation: "preflight" | "extract";
   phase: string;
@@ -33,7 +34,11 @@ export type Job = {
   revision: number;
   error: string | { code: string; message: string; retryable: boolean } | null;
   page_errors?: { pdf_page: number; code: string }[];
-  summary?: { statement_pages: Record<string, number>; usable_items?: number; evidence_items: number };
+  summary?: {
+    statement_pages: Record<string, number>;
+    usable_items?: number;
+    evidence_items: number;
+  };
   progress: {
     preflight?: { completed_pages: number; total_pages: number };
     discovery?: { completed_pages: number; total_pages: number };
@@ -45,7 +50,16 @@ export type Job = {
     } | null;
   };
 };
+export type ProcessingPage = {
+  warnings?: string[];
+  pdf_page: number;
+  state: string;
+  method?: "native" | "blank" | "vision" | null;
+  error?: string | null;
+};
 export type DocumentSummary = {
+  stage?: string;
+  qa_ready?: boolean;
   id: string;
   filename: string;
   state: string;
@@ -58,6 +72,7 @@ export type DocumentSummary = {
 export type Document = DocumentSummary & {
   content_id: string;
   page_count: number;
+  pages?: ProcessingPage[];
   extraction_warnings?: { page: number; issues: string[] }[];
   size_bytes: number;
   metadata: {
@@ -81,7 +96,12 @@ export const stateLabels: Record<string, string> = {
   queued: "Đang chờ xử lý",
   processing: "Đang phân tích tài liệu",
   needs_metadata: "Cần bổ sung thông tin",
-  ready: "Sẵn sàng",
+  ready: "Đã nhận diện thông tin",
+  qa_ready: "Sẵn sàng hỏi đáp",
+  paused: "Đã tạm dừng",
+  cancelled: "Đã huỷ",
+  indexing: "Đang lập chỉ mục",
+  needs_confirmation: "Cần xác nhận thông tin",
   failed: "Xử lý thất bại",
   completed: "Đã trích xuất số liệu",
   partial: "Đã có kết quả một phần",
@@ -100,8 +120,49 @@ export function displayValue(value: Candidate["value"]) {
   if (value === "consolidated") return "Hợp nhất";
   return String(value);
 }
-export function active(doc: { state: string }) {
-  return ["queued", "processing"].includes(doc.state);
+type Status = Pick<DocumentSummary, "state" | "stage" | "qa_ready">;
+export function canAsk(doc: Status) {
+  return doc.stage
+    ? doc.stage === "ready" && doc.qa_ready === true
+    : ["completed", "partial"].includes(doc.state);
+}
+export function documentState(doc: Status) {
+  if (doc.stage === "ready") return canAsk(doc) ? "qa_ready" : "indexing";
+  return doc.stage || doc.state;
+}
+export function active(doc: Status) {
+  return ["queued", "processing", "indexing"].includes(documentState(doc));
+}
+const phaseLabels: Record<string, string> = {
+  inspection: "Đang kiểm tra PDF",
+  metadata: "Đang nhận diện thông tin",
+  extraction: "Đang trích xuất dữ liệu",
+  validation: "Đang kiểm tra dữ liệu",
+  canonical: "Đang chuẩn hoá bằng chứng",
+  graph: "Đang dựng đồ thị bằng chứng",
+  retrieval: "Đang lập chỉ mục tìm kiếm",
+  visualization: "Đang cập nhật Neural Cloud",
+};
+export function processingLabel(doc: Document) {
+  const state = documentState(doc);
+  return (
+    (active(doc) && phaseLabels[doc.job?.phase || ""]) ||
+    stateLabels[state] ||
+    state
+  );
+}
+export function workingPage(page: ProcessingPage) {
+  return ["rendering", "extracting", "validating"].includes(page.state);
+}
+export function pageProgress(pages: ProcessingPage[] = []) {
+  return {
+    done: pages.filter((p) => p.state === "completed" || p.state === "cached")
+      .length,
+    working: pages.filter(workingPage).length,
+    issues: pages.filter(
+      (p) => p.state === "failed" || p.state === "uncertain",
+    ),
+  };
 }
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
@@ -113,8 +174,18 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(
-      body?.error?.message ?? "Không thực hiện được yêu cầu. Vui lòng thử lại.",
+      body?.error?.message ??
+        (typeof body?.detail === "string" ? body.detail : undefined) ??
+        "Không thực hiện được yêu cầu. Vui lòng thử lại.",
     );
   }
   return response.json();
+}
+
+export function turnSignature(
+  question: string,
+  model: string,
+  documentIds: string[],
+) {
+  return JSON.stringify([question, model, [...documentIds].sort()]);
 }

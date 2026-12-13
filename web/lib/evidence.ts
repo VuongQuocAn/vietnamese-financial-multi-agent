@@ -1,4 +1,38 @@
+export const locationLabels = {
+  region: "vùng",
+  block: "khối văn bản",
+  table: "bảng",
+  row: "dòng",
+  cell: "ô",
+  text_span: "đoạn văn bản",
+};
+export type PdfLocation = {
+  level: keyof typeof locationLabels;
+  bbox: [number, number, number, number];
+};
+
+// Coordinates refer to the visible crop after page rotation. Never guess a
+// location from a repeated value or promote page-only data to a rectangle.
+export function pdfHighlight(location?: PdfLocation | null) {
+  if (!location || !Object.hasOwn(locationLabels, location.level)) return null;
+  const box = location.bbox;
+  if (
+    !Array.isArray(box) ||
+    box.length !== 4 ||
+    !box.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)
+  )
+    return null;
+  const [left, top, right, bottom] = box;
+  if (right <= left || bottom <= top) return null;
+  return {
+    left: left * 100 + "%",
+    top: top * 100 + "%",
+    width: (right - left) * 100 + "%",
+    height: (bottom - top) * 100 + "%",
+  };
+}
 export type EvidenceSource = {
+  location?: PdfLocation | null;
   content_id: string;
   pdf_page: number | null;
   source_pointer: string | null;
@@ -37,6 +71,7 @@ export type EvidenceItem = {
   financial_fact_verified: boolean;
 };
 export type SourcePage = {
+  locations?: Record<string, PdfLocation>;
   blocks: Array<{
     type: string;
     text?: string;

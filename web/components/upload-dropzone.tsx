@@ -95,7 +95,7 @@ export function UploadDropzone() {
     }
     xhr.onerror = () => fail("Mất kết nối khi tải báo cáo. Vui lòng thử lại.");
     xhr.onload = () => {
-      if (xhr.status !== 201 || !xhr.response?.id) {
+      if (xhr.status < 200 || xhr.status >= 300 || !xhr.response?.id) {
         fail(
           xhr.response?.error?.message ?? "Tải tệp thất bại. Vui lòng thử lại.",
         );
@@ -143,9 +143,11 @@ export function UploadDropzone() {
           {file ? (
             <>
               {file.name} · {(file.size / 1024 / 1024).toFixed(2)} MiB
+              <br />
+              Trang cần OCR sẽ được gửi tới OpenAI và có thể phát sinh phí.
             </>
           ) : (
-            "Kéo thả một tệp PDF vào đây. Hỗ trợ cả báo cáo scan."
+            "Kéo thả một tệp PDF vào đây. FinTrace tự đọc từng trang và chuẩn bị dữ liệu hỏi đáp."
           )}
         </p>
         {uploading && (

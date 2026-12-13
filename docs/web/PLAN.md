@@ -8,7 +8,7 @@ Bản bàn giao ngày 13/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 
 **GITHUB-SYNC-02 · FinTrace trên main** tập hợp bốn Goal đã hoàn tất. Đọc [hướng dẫn chạy](../../README.md), [quyết định](DECISIONS.md), [checkpoint WEB-03](WEB-03.md) và [kiểm kê skill](skills-manifest.json). Khi tiếp quản, so SHA của `origin/main` với lần chạy [CI trên main](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/actions/workflows/ci.yml?query=branch%3Amain). Trạng thái CI gắn với từng commit.
 
-**Goal tiếp theo** là WEB-04, chưa triển khai. Chỉ bắt đầu khi Owner giao việc. Dịch vụ vẫn chạy cục bộ.
+**Goal hiện tại** là [WEB-04](WEB-04.md), OCR song song và tự động xử lý tài liệu. Dịch vụ vẫn chạy cục bộ.
 
 | ID | Phạm vi | Trạng thái | Phụ thuộc |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Bản bàn giao ngày 13/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 | [WEB-02](WEB-02.md) · `4bda2ec` | Sơ đồ tác nhân, trả lời có thuyết minh, truy vết nguồn | DONE | WEB-01 |
 | [WEB-03](WEB-03.md) · `fc82907` | EF-EG dạng đám mây neuron | DONE | WEB-01, sự kiện và liên kết nguồn của WEB-02 |
 | GITHUB-SYNC-02 | Tích hợp FinTrace vào main, README, ảnh demo và CI | DONE | WEB-00 đến WEB-03 |
-| WEB-04 | OCR Luna song song và đối chứng Gemini | TODO | GITHUB-SYNC-02 và yêu cầu mới của Owner |
+| WEB-04 | Trích xuất PDF và OCR Luna song song | IN_PROGRESS | GITHUB-SYNC-02 |
 | WEB-05 | Tài khoản, dữ liệu nhiều người dùng và triển khai | TODO | Kiểm tích hợp các luồng đã chọn để phát hành |
 
 Lịch trên là kế hoạch. Chỉ thực thi Goal đang được giao. Tài liệu này không cấp quyền chi tiền, push, merge hoặc mở dịch vụ ra Internet.
@@ -77,12 +77,11 @@ Kiểm kê, chọn và kiểm thử skill, khôi phục ngữ cảnh độc lậ
 - Tải theo vùng và mức chi tiết, giới hạn số nhãn và đối tượng, tạm dừng khi tab ẩn. Có chế độ nhẹ và danh sách thay thế cho thiết bị yếu hoặc thiếu WebGL.
 - Nghiệm thu bằng video thao tác, số node/cạnh thật được vẽ, thời gian tải, FPS và bộ nhớ trên thiết bị ghi rõ. Kiểm chuyển báo cáo, quay lại nguồn và giải phóng tài nguyên.
 
-### WEB-04 · OCR song song
+### WEB-04 · Tự động xử lý tài liệu
 
-- Tách provider OCR khỏi model QA. Giữ Gemini hoạt động trong lúc thử gpt-6-luna nhận ảnh. Bắt đầu một ảnh mỗi request, nhiều trang độc lập chạy đồng thời. Tôn trọng thứ tự phụ thuộc giữa nhận diện, trích xuất, kiểm tra và lập chỉ mục.
-- Đo tuần tự và mức 4 request đồng thời, tăng lên 8 hoặc 12 nếu hạn mức, ngân sách và kết quả cho phép. Điều phối RPM/TPM, timeout, retry có giới hạn, checkpoint từng trang và ghép đúng thứ tự. Không ghi trùng hoặc tính phí lại trang đã hoàn tất khi resume nếu cache còn hợp lệ.
-- Hiển thị thumbnail, tiến độ thực, lỗi từng trang và thao tác thử lại. Không tự chuyển tài liệu sang provider khác khi chưa có chính sách cho phép.
-- Đối chứng BBS 2025, kiểm lại bộ tham chiếu 24 trang, 163 ô số và 7 dấu gạch trước khi dùng. Đo sai số theo ô, dấu, đơn vị, kỳ, hàng/cột, thời gian toàn báo cáo, tỷ lệ lỗi và chi phí. Khóa tiêu chí trước khi chạy. Chỉ đề xuất đổi mặc định khi có số liệu. Chưa có ngân sách live riêng cho Goal này.
+- Ưu tiên trích xuất trực tiếp khi văn bản, hình học và cấu trúc đủ tin cậy. Web chỉ dùng `gpt-6-luna` cho Vision với `OPENAI_API_KEY`. Không đối chứng hay chuyển provider. Bảo toàn dữ liệu cũ.
+- Xử lý song song từng trang với giới hạn RPM, TPM, ngân sách, retry và checkpoint. Tự tạo bằng chứng, EF-EG, chỉ mục truy xuất và cập nhật Neural Cloud. Chỉ xác nhận metadata khi thiếu căn cứ. Theo dõi từ hội thoại và thư viện, đánh dấu nguồn theo mức định vị xác minh được.
+- Đo thời gian đến khi hỏi được, so mức 1, 4, 8, 12 khi phù hợp. Đánh giá BBS 2025 theo vị trí 163 ô số, 7 dấu gạch, ghi chú và thuyết minh riêng. Trần API 1 USD gồm cả chi phí chưa xác nhận. Xem [checkpoint](WEB-04.md).
 
 ### WEB-05 · Triển khai nhiều người dùng
 

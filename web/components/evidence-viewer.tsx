@@ -9,6 +9,7 @@ import {
   Minimize2,
   X,
 } from "lucide-react";
+import { pdfHighlight, locationLabels, type PdfLocation } from "@/lib/evidence";
 import { graphLink, type Run } from "@/lib/api";
 import {
   CitationExcerpt,
@@ -31,6 +32,10 @@ export function EvidenceViewer({
   onClose: () => void;
 }) {
   const info = citationInfo(run, number);
+  const [anchor, setAnchor] = useState<{
+    path: string;
+    location?: PdfLocation;
+  }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -85,6 +90,8 @@ export function EvidenceViewer({
 
   if (!info) return null;
   const { citation, name, pin, path } = info;
+  const location =
+    citation.location ?? (anchor?.path === path ? anchor.location : null);
   const page = position.page ?? citation.page;
   const sources = run.result?.citations ?? [];
   const file =
@@ -160,7 +167,13 @@ export function EvidenceViewer({
         <div className="reader-note">
           <span>
             {pin
-              ? "PDF chỉ định vị đến trang."
+              ? page !== citation.page
+                ? "Đang xem trang khác."
+                : location && pdfHighlight(location)
+                  ? "Định vị đến " +
+                    locationLabels[location.level] +
+                    " trên PDF."
+                  : "PDF chỉ định vị đến trang."
               : "Nguồn này chưa có PDF gốc. Đang hiển thị dữ liệu OCR."}
           </span>
           <a
@@ -179,7 +192,7 @@ export function EvidenceViewer({
           aria-label={"Trích dẫn " + number + ", trang " + citation.page}
         >
           <SourceDetails info={info} />
-          <CitationExcerpt info={info} />
+          <CitationExcerpt info={info} onLocation={setAnchor} />
         </div>
         {pin && (
           <>
@@ -195,6 +208,7 @@ export function EvidenceViewer({
             <PdfViewer
               embedded
               documentId={pin.document}
+              location={page === citation.page ? location : undefined}
               page={page}
               onPageChange={(next) => setPosition({ selection, page: next })}
             />

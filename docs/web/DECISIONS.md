@@ -42,3 +42,7 @@ Overlay đọc `answer_reading` đã phát hành và vị trí nguồn. Phép t�
 - [README](../../README.md) hướng dẫn chạy Docker, xem lại hội thoại mẫu và truy nguồn. Giữ [CLI nghiên cứu](../fintrace-cli.md) riêng. Máy mới lấy tài nguyên từ GitHub Releases và HNX. Chỉ mục Neural Cloud được tạo từ dữ liệu có sẵn khi mở đồ thị. Không cần thư mục nghiên cứu hay skill để chạy.
 - [CI](../../.github/workflows/ci.yml) giữ kiểm thử Python và CLI, thêm Ruff cho `src` cùng các test web mới, kiểm thử Node, typecheck, ESLint và build. Kiểm tra Docker và trình duyệt dùng dữ liệu demo cùng replay, không đánh giá độ chính xác của câu hỏi mới. Khi bàn giao, tra [kết quả theo SHA](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/actions/workflows/ci.yml?query=branch%3Amain).
 - WEB-00, WEB-01, WEB-02 và WEB-03 đã hoàn tất. WEB-04 là Goal kế tiếp, chưa bắt đầu. Không triển khai dịch vụ công khai trong lần đồng bộ này.
+
+## 13/12/2026 · WEB-04
+
+Quyết định Owner thay thế kế hoạch cũ. Web ưu tiên PDF gốc và dùng duy nhất GPT-6 Luna (`gpt-6-luna`) cho OCR cần Vision. Bỏ đối chứng Gemini. Giữ khả năng đọc artifact trước đây, không OCR lại corpus. Model chat độc lập. Tách dữ liệu chạy mới theo nội dung và lần xử lý. Chỉ điều phối viên chính được phép chi từ ngân sách chung 1 USD. Không push, merge hoặc triển khai dịch vụ.

@@ -1,5 +1,6 @@
 export type ReportPin = { document: string; attempt: string; filing: string };
 export type Citation = {
+  location?: import("@/lib/evidence").PdfLocation | null;
   report?: ReportPin;
   source_value?: unknown;
   id?: string;
@@ -101,6 +102,7 @@ export type Reading = {
   limitation?: string | null;
 };
 export type Run = {
+  client_key?: string;
   reading?: Reading | null;
   presentation?: Presentation;
   model?: string;

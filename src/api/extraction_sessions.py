@@ -72,6 +72,8 @@ def read_result(store, identifier, attempt_id):
 @lru_cache(maxsize=12)
 def _saved_page_index(root, manifest_path):
     """Read one immutable extraction projection. Keep only page display data."""
+    from .cloud_index import source_location
+
     manifest = json.loads(manifest_path.read_bytes())
     headers_path = safe_path(root, "display-headers.json")
     headers = json.loads(headers_path.read_bytes()) if headers_path.is_file() else {}
@@ -112,6 +114,12 @@ def _saved_page_index(root, manifest_path):
         ]
         form = resolve_statement_type(context_lines(context)).statement_type
         pages[pin["page"]] = dict(blocks=blocks, cells={}, form=form, sha256=pin["sha256"])
+        if page.get("coordinates"):
+            pages[pin["page"]]["locations"] = {
+                pointer: location
+                for pointer in page["coordinates"]
+                if (location := source_location(page, pointer))
+            }
     facts = json.loads((manifest_path.parent / "canonical-facts.json").read_bytes())
     for fact in facts["observations"]:
         if any(fact[k] != manifest[k] for k in ("document_id", "snapshot_id")):

@@ -825,3 +825,27 @@
     max-height: 75px;
   }
 }
+
+.workspace .attached-reports > summary {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.chat-document-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 4px 0;
+  color: var(--accent);
+  font-weight: 500;
+}
+.chat-document-actions a {
+  padding: 6px 0;
+}
+.chat-document-actions a:hover {
+  text-decoration: underline;
+}
+.upload-cost-note {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 4px 0 10px;
+}

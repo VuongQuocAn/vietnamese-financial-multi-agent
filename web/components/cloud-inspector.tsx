@@ -427,6 +427,7 @@ export function Evidence({
             embedded
             page={page}
             documentId={doc}
+            location={page === n.page ? d.location : undefined}
             onPageChange={show}
           />
         )}
