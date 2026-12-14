@@ -177,3 +177,23 @@ bằng chứng hệ thống đạt chất lượng tài chính.
 - Không tạo nhiều vòng review/checkpoint hình thức; không gọi code không chạy được
   là checkpoint ổn định. Báo cáo ngắn, kết thúc khi đạt criteria REVIEW; không tự
   nghiệm thu DONE hoặc bắt đầu task khác.
+
+## Storage Hygiene & Artifact Lifecycle Policy
+
+- Trước Goal có thể tạo nhiều dữ liệu, chạy `python scripts/project_storage.py audit`.
+  Cảnh báo khi ổ chứa checkout còn dưới 15 GiB. Ưu tiên dùng lại corpus, model,
+  index và cache. Chỉ chọn mẫu cần thử, tránh nhân bản cả bộ dữ liệu.
+- Dùng `artifacts/temporary/TASK-ID/` cho dữ liệu tạm, giữ riêng dữ liệu độc bản
+  ở `artifacts/preserved/TASK-ID/` hoặc đường dẫn chuẩn đang được tham chiếu.
+  Checkpoint ghi đường dẫn, SHA và trạng thái, không sao chép workspace.
+- Đóng gói tối thiểu thành `artifacts/TASK-ID.zip`. Giữ một bản bàn giao chính thức.
+  Kiểm CRC, manifest SHA-256 và khả năng áp dụng patch trên đúng mốc nếu có.
+  Chỉ thu ảnh cần cho tiêu chí UI và trạng thái quan trọng. Task ngoài UI không
+  mặc định cần video hay ảnh.
+- Sau xác minh, tự dọn thư mục giải nén thử, bản export, cache build và dữ liệu
+  trung gian do chính Goal tạo nếu đã xác nhận phạm vi, không còn phụ thuộc,
+  dữ liệu riêng hoặc file đang dùng. Không tích lũy worktree thử. Giữ các giới hạn
+  Git ở trên. Không tự xóa file Owner, dữ liệu trả phí hoặc độc bản, kể cả khi
+  có ZIP chưa bao phủ chúng.
+- Khi checkpoint và bàn giao, kiểm tra dung lượng còn lại, ghi kích thước artifact
+  cuối và những tệp tạm chưa dọn cùng lý do. Xem [hướng dẫn](docs/web/STORAGE.md).
