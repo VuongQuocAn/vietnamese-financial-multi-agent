@@ -20,7 +20,14 @@ export function pinParams(pin?: Pin) {
 type Entry = { data: Cloud; run?: GraphRun };
 type Result = { key: string; entry?: Entry; error?: string };
 async function get<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch("/api/" + path, { signal, cache: "no-store" });
+  const response = await fetch("/api/" + path, {
+    signal,
+    cache: "no-store",
+  }).catch(() => {
+    throw Error("Mất kết nối. Vui lòng thử lại.");
+  });
+  if (response.status === 401)
+    window.dispatchEvent(new Event("ft:unauthorized"));
   if (!response.ok)
     throw new Error(
       response.status === 409 || response.status === 404

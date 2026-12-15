@@ -4,6 +4,8 @@ import json
 import os
 from uuid import uuid4
 
+from fastapi import HTTPException
+
 from ..document_processing.note_ocr import substantive
 from ..tools.hybrid_retrieval import HybridChunkRetrieval, LocalE5
 from .document_store import DocumentError
@@ -123,6 +125,22 @@ def advance_attachments(demo, documents):
                 )
     # Claim once after the index transaction. Only this worker dispatches waiting turns.
     with store.lock, store.db, documents.store.lock:
+        personal = getattr(store, "personal", None)
+        if personal:
+            waiting = store.db.execute(
+                "SELECT id,document FROM runs WHERE state='waiting_document'"
+            ).fetchall()
+            for record in waiting:
+                if documents.store.load(record["document"]).get("stage") in {
+                    "failed",
+                    "partial",
+                    "cancelled",
+                    "paused",
+                }:
+                    personal.cancel_waiting(
+                        record["id"],
+                        "Tài liệu đã dừng xử lý. Hãy kiểm tra tài liệu và gửi lại câu hỏi.",
+                    )
         pending = store.db.execute(
             "SELECT r.id,a.attempt,a.filing FROM runs r JOIN attachments a ON r.document=a.document WHERE r.state='waiting_document' AND a.stage='ready'"
         ).fetchall()
@@ -134,6 +152,12 @@ def advance_attachments(demo, documents):
                 not current["qa_ready"] or current["latest_result"]["attempt_id"] != r["attempt"]
             ):
                 continue
+            if personal:
+                try:
+                    personal.reserve(store.run(r["id"]))
+                except HTTPException as exc:
+                    personal.cancel_waiting(r["id"], exc.detail)
+                    continue
             accepted.append(r)
             store.db.execute(
                 "UPDATE runs SET state='queued',attempt=?,filing=? WHERE id=?",

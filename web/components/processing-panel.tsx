@@ -25,6 +25,8 @@ import {
   type Document,
   type ProcessingPage,
 } from "@/lib/documents";
+import { canEditDocument } from "@/lib/documents";
+import { useAccount } from "./account";
 import { ReportActions } from "./report-actions";
 
 const pageLabels: Record<string, string> = {
@@ -40,6 +42,12 @@ const pageLabels: Record<string, string> = {
 };
 
 const notices: Record<string, string> = {
+  ai_disabled: "OCR có phí đang tắt. Bạn vẫn có thể dùng PDF có lớp văn bản.",
+  ocr_limit:
+    "Chưa thể xử lý thêm trang. Hãy kiểm tra hạn mức OCR, ngân sách và tác vụ đang chạy.",
+  usage_unavailable: "Chưa đồng bộ được hạn mức OCR. Hãy thử lại sau.",
+  unknown_cost:
+    "Chưa xác định được phí OCR. Hãy kiểm tra từng trang trước khi gửi lại.",
   missing_key:
     "Chưa cấu hình OPENAI_API_KEY. Bổ sung khoá trên máy chủ rồi tiếp tục.",
   configuration: "Kiểm tra cấu hình OCR trên máy chủ rồi tiếp tục.",
@@ -131,6 +139,8 @@ export function ProcessingPanel({
   session?: string;
   onChange: () => void;
 }) {
+  const { mode } = useAccount();
+  const editable = canEditDocument(mode, doc);
   const { id, pages = [], stage, job } = doc;
   const busy = active(doc);
   const stopping = busy && job?.stop_requested;
@@ -154,11 +164,15 @@ export function ProcessingPanel({
         ? issues
         : pages;
   const problem =
-    typeof job?.error === "string" ? job.error : job?.error?.message;
+    typeof job?.error === "string"
+      ? notices[job.error] || job.error
+      : job?.error && (notices[job.error.code] || job.error.message);
+  const waitingToStart = mode === "user" && stage === "uploaded" && !job;
   const warnings = pages.filter((p) => p.warnings?.length);
   const uncertain = issues.some((p) => p.state === "uncertain");
   async function run(action: Action, page?: ProcessingPage) {
-    if (lock.current) return;
+    if (lock.current || mode === "guest" || (!editable && action !== "attach"))
+      return;
     if (action === "cancel" && !confirm("Huỷ xử lý báo cáo này?")) return;
     if (
       action === "reprocess" &&
@@ -228,9 +242,13 @@ export function ProcessingPanel({
             <BookOpen size={16} /> {ready ? "PDF và bảng" : "Xem PDF"}
           </Link>
           {ready && doc.latest_result && (
-            <ReportActions id={id} attempt={doc.latest_result.attempt_id} />
+            <ReportActions
+              scope={doc.scope}
+              id={id}
+              attempt={doc.latest_result.attempt_id}
+            />
           )}
-          {session && (ready || busy) && (
+          {mode !== "guest" && session && (ready || busy) && (
             <button
               className="button primary"
               disabled={sending}
@@ -239,7 +257,7 @@ export function ProcessingPanel({
               <Paperclip size={16} /> Đính kèm vào hội thoại
             </button>
           )}
-          {busy && stage !== "indexing" && (
+          {editable && busy && stage !== "indexing" && (
             <button
               className="button"
               disabled={sending || !!stopping}
@@ -248,7 +266,7 @@ export function ProcessingPanel({
               <Pause size={15} /> Tạm dừng
             </button>
           )}
-          {(busy || stage === "paused") && stage !== "indexing" && (
+          {editable && (busy || stage === "paused") && stage !== "indexing" && (
             <button
               className="button"
               disabled={sending || !!stopping}
@@ -257,19 +275,22 @@ export function ProcessingPanel({
               <X size={15} /> Huỷ xử lý
             </button>
           )}
-          {["paused", "failed", "partial", "interrupted"].includes(
-            stage || "",
-          ) &&
+          {editable &&
+            (waitingToStart ||
+              ["paused", "failed", "partial", "interrupted"].includes(
+                stage || "",
+              )) &&
             (!uncertain || done + issues.length < doc.page_count) && (
               <button
                 className="button primary"
                 disabled={sending}
                 onClick={() => run("resume")}
               >
-                <Play size={15} /> Tiếp tục
+                <Play size={15} />{" "}
+                {waitingToStart ? "Bắt đầu xử lý" : "Tiếp tục"}
               </button>
             )}
-          {(ready || stage === "cancelled") && !uncertain && (
+          {editable && (ready || stage === "cancelled") && !uncertain && (
             <button
               className="button"
               disabled={sending}
@@ -345,7 +366,7 @@ export function ProcessingPanel({
                         ? notices[p.error] || p.error
                         : "Chưa trích xuất được dữ liệu."}
                   </p>
-                  {!busy && (
+                  {editable && !busy && (
                     <button
                       className="button"
                       disabled={sending}

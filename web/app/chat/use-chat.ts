@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { api, type Run, type Session, type FlowEvent } from "@/lib/api";
+import { useAccount } from "@/components/account";
 import { turnSignature } from "@/lib/documents";
 import { appendEvent } from "@/lib/agent-state";
 import { prompts, demoQuestion } from "@/lib/brand";
@@ -15,6 +16,9 @@ async function finishedRun(id: string) {
 }
 
 export function useChat() {
+  const { mode, userId, usage, openLogin, refreshAccount } = useAccount();
+  const prefix =
+    mode === "local" ? "" : "ft-account:" + (userId ?? "guest") + ":";
   const [sessions, setSessions] = useState<Session[]>([]);
   const [session, setSession] = useState("");
   const [runs, setRuns] = useState<Run[]>([]);
@@ -48,7 +52,7 @@ export function useChat() {
     setAway(false);
   }
   function editQuestion(value: string) {
-    const key = "eo-draft-" + activeSession.current;
+    const key = prefix + "eo-draft-" + activeSession.current;
     if (value) sessionStorage.setItem(key, value);
     else sessionStorage.removeItem(key);
     setQuestion(value);
@@ -78,14 +82,14 @@ export function useChat() {
       if (id !== activeSession.current) {
         follow.current = true;
         if (keepDraft) {
-          const draft = sessionStorage.getItem("eo-draft-");
-          if (draft) sessionStorage.setItem("eo-draft-" + id, draft);
-          sessionStorage.removeItem("eo-draft-");
+          const draft = sessionStorage.getItem(prefix + "eo-draft-");
+          if (draft) sessionStorage.setItem(prefix + "eo-draft-" + id, draft);
+          sessionStorage.removeItem(prefix + "eo-draft-");
         } else {
           setFiles([]);
-          const key = "eo-pending-" + id;
+          const key = prefix + "eo-pending-" + id;
           const pending = JSON.parse(sessionStorage.getItem(key) || "null");
-          const draftKey = "eo-draft-" + id;
+          const draftKey = prefix + "eo-draft-" + id;
           const draft = sessionStorage.getItem(draftKey) || "";
           const sent =
             pending && rows.find((r) => r.client_key === pending.client_key);
@@ -109,9 +113,9 @@ export function useChat() {
         ...(chosen ? { run: chosen } : {}),
       });
       history.replaceState(null, "", `/chat?${params}`);
-      localStorage.setItem("eo-session", id);
+      localStorage.setItem(prefix + "eo-session", id);
     },
-    [],
+    [prefix],
   );
   useEffect(() => {
     let alive = true;
@@ -122,7 +126,7 @@ export function useChat() {
 
         setSessions(rows);
         const params = new URLSearchParams(location.search);
-        const example = params.get("example");
+        const example = mode === "guest" ? null : params.get("example");
         if (example === "3") {
           setQuestion(demoQuestion);
           return;
@@ -131,14 +135,19 @@ export function useChat() {
           setQuestion(prompts[Number(example)][1]);
           return;
         }
-        const id = params.get("session") || localStorage.getItem("eo-session");
-        const found = rows.find((s) => s.id === id);
+        const id =
+          params.get("session") || localStorage.getItem(prefix + "eo-session");
+        const found =
+          rows.find((s) => s.id === id) ??
+          (mode === "guest"
+            ? rows.find((s) => s.scope === "public")
+            : undefined);
         if (found) {
           const target = params.get("run") || undefined;
           if (target) initialRun.current = target;
           await pickSession(found.id, target);
         } else {
-          setQuestion(sessionStorage.getItem("eo-draft-") || "");
+          setQuestion(sessionStorage.getItem(prefix + "eo-draft-") || "");
         }
       })
       .catch((e) => {
@@ -151,7 +160,7 @@ export function useChat() {
       mounted.current = false;
       alive = false;
     };
-  }, [pickSession]);
+  }, [pickSession, prefix, mode]);
   useEffect(() => {
     if (!selected) return;
     const source = new EventSource(`/api/runs/${selected}/events`);
@@ -258,7 +267,42 @@ export function useChat() {
       else pane.current.scrollTop = pane.current.scrollHeight;
     }
   }, [runs, sending, loading]);
+  const readOnly =
+    mode === "guest" || (mode === "user" && scope?.scope === "public");
+  async function changeSession(id: string, title?: string) {
+    const path = "/sessions/" + id;
+    if (title) {
+      const updated = await api<Session>(path, {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+      });
+      setSessions((old) => old.map((s) => (s.id === id ? updated : s)));
+      return;
+    }
+    await api(path, { method: "DELETE" });
+    if (!mounted.current) return;
+    setSessions((old) => old.filter((s) => s.id !== id));
+    sessionStorage.removeItem(prefix + "eo-draft-" + id);
+    sessionStorage.removeItem(prefix + "eo-pending-" + id);
+    if (localStorage.getItem(prefix + "eo-session") === id)
+      localStorage.removeItem(prefix + "eo-session");
+    if (activeSession.current !== id) return;
+    ++requested.current;
+    activeSession.current = "";
+    selectedId.current = "";
+    setSelected("");
+    setSession("");
+    setRuns([]);
+    setEvents([]);
+    setFiles([]);
+    setQuestion(sessionStorage.getItem(prefix + "eo-draft-") || "");
+    setAway(false);
+    setError("");
+    follow.current = true;
+    history.replaceState(null, "", "/chat");
+  }
   async function removeReport(id: string) {
+    if (readOnly) return;
     try {
       await api("/sessions/" + session + "/documents/" + id, {
         method: "DELETE",
@@ -269,6 +313,7 @@ export function useChat() {
     }
   }
   async function newSession() {
+    if (mode === "guest") return openLogin();
     setSending(true);
     try {
       const row = await api<Session>("/sessions", { method: "POST" });
@@ -288,6 +333,7 @@ export function useChat() {
     return row.id;
   }
   async function chooseModel(value: string) {
+    if (readOnly) return;
     setSending(true);
     try {
       const id = await ensureSession();
@@ -304,22 +350,32 @@ export function useChat() {
       setSending(false);
     }
   }
+  const qaNotice = !usage
+    ? ""
+    : !usage.ai_enabled
+      ? "Dịch vụ AI đang tạm dừng."
+      : usage.qa_used >= usage.qa_limit
+        ? "Đã hết lượt hỏi AI hôm nay."
+        : "";
+  const fileLimit = !!usage && usage.documents >= usage.document_limit;
+  const hasQuestion = !!question.trim();
+  const canSend =
+    !readOnly &&
+    !loading &&
+    !busy &&
+    !sending &&
+    (hasQuestion || files.length > 0) &&
+    !(hasQuestion && qaNotice) &&
+    !(files.length && fileLimit);
   async function send(e: React.FormEvent) {
     e.preventDefault();
-    if (
-      loading ||
-      (!question.trim() && !files.length) ||
-      busy ||
-      sending ||
-      submitLock.current
-    )
-      return;
+    if (!canSend || submitLock.current) return;
     submitLock.current = true;
     setSending(true);
     setError("");
     try {
       const id = await ensureSession();
-      const key = "eo-pending-" + id;
+      const key = prefix + "eo-pending-" + id;
       let reports = scope?.reports ?? [];
       const added = new Set<string>();
       const failures: string[] = [];
@@ -340,13 +396,22 @@ export function useChat() {
               client_key: uploadKey,
             }),
           );
+          if (!mounted.current) return;
           const response = await fetch("/api/documents", {
             method: "POST",
             body: data,
           });
-          const uploaded = await response.json();
+          if (!mounted.current) return;
+          if (response.status === 401)
+            window.dispatchEvent(new Event("ft:unauthorized"));
+          const uploaded = await response.json().catch(() => ({}));
           if (!response.ok)
-            throw Error(uploaded.error?.message || "Tải PDF thất bại");
+            throw Error(
+              uploaded.error?.message ||
+                (typeof uploaded.detail === "string"
+                  ? uploaded.detail
+                  : "Tải PDF thất bại"),
+            );
           if (!uploaded.id) throw Error("Chưa nhận được mã báo cáo");
           added.add(uploaded.id);
         } catch (e) {
@@ -385,6 +450,7 @@ export function useChat() {
             ? old
             : { signature, client_key: crypto.randomUUID() };
         sessionStorage.setItem(key, JSON.stringify(pending));
+        if (!mounted.current) return;
         run = await api<Run>("/sessions/" + id + "/runs", {
           method: "POST",
           body: JSON.stringify({
@@ -395,7 +461,7 @@ export function useChat() {
         });
         sessionStorage.removeItem(key);
       }
-      sessionStorage.removeItem("eo-draft-" + id);
+      sessionStorage.removeItem(prefix + "eo-draft-" + id);
       setQuestion("");
       setFiles([]);
       follow.current = true;
@@ -408,6 +474,7 @@ export function useChat() {
       submitLock.current = false;
       setSending(false);
       setUploading(false);
+      if (mounted.current && mode === "user") void refreshAccount();
     }
   }
   function selectRun(run: Run) {
@@ -440,8 +507,13 @@ export function useChat() {
     loading,
     uploading,
     send,
+    canSend,
+    qaNotice,
+    fileLimit,
     chooseModel,
     newSession,
+    changeSession,
+    readOnly,
     async pickSession(id: string) {
       setLoading(true);
       try {

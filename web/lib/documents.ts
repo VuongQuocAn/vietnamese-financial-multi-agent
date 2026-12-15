@@ -58,6 +58,9 @@ export type ProcessingPage = {
   error?: string | null;
 };
 export type DocumentSummary = {
+  scope?: "personal" | "public";
+  display_name?: string;
+  size_bytes?: number;
   stage?: string;
   qa_ready?: boolean;
   id: string;
@@ -121,6 +124,12 @@ export function displayValue(value: Candidate["value"]) {
   return String(value);
 }
 type Status = Pick<DocumentSummary, "state" | "stage" | "qa_ready">;
+export function canEditDocument(
+  mode: "local" | "user" | "guest",
+  doc: Pick<DocumentSummary, "scope"> | null,
+) {
+  return mode === "local" || (mode === "user" && doc?.scope === "personal");
+}
 export function canAsk(doc: Status) {
   return doc.stage
     ? doc.stage === "ready" && doc.qa_ready === true
@@ -169,8 +178,10 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(`/api${path}`, { ...init, cache: "no-store" });
   } catch {
-    throw new Error("Không kết nối được backend. Vui lòng thử lại.");
+    throw new Error("Mất kết nối. Vui lòng thử lại.");
   }
+  if (response.status === 401 && typeof window !== "undefined")
+    window.dispatchEvent(new Event("ft:unauthorized"));
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(
@@ -179,6 +190,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
         "Không thực hiện được yêu cầu. Vui lòng thử lại.",
     );
   }
+  if (response.status === 204) return undefined as T;
   return response.json();
 }
 

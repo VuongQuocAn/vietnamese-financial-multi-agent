@@ -101,7 +101,14 @@ export type Reading = {
   sources: ReadingSource[];
   limitation?: string | null;
 };
+export type Feedback = {
+  rating: "positive" | "negative";
+  category?: string;
+  comment?: string;
+};
 export type Run = {
+  feedback?: Feedback | null;
+  deleted_documents?: string[];
   client_key?: string;
   reading?: Reading | null;
   presentation?: Presentation;
@@ -114,7 +121,19 @@ export type Run = {
   state: string;
   result: Result | null;
 };
+export function deletedSource(run: Run, number: number) {
+  const ref = run.result?.citations?.[number - 1];
+  const primary = run.result?.report;
+  const id =
+    ref?.report?.document ??
+    (ref?.filing === primary?.filing ? primary?.document : undefined) ??
+    ref?.document_id ??
+    run.document;
+  return !!id && !!run.deleted_documents?.includes(id);
+}
 export type Session = {
+  scope?: "personal" | "public";
+  updated?: number;
   created?: number;
   reports?: ReportPin[];
   model?: string;
@@ -141,13 +160,24 @@ export type FlowEvent = {
 };
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
+    cache: "no-store",
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },
+  }).catch(() => {
+    throw new Error("Mất kết nối. Vui lòng thử lại.");
   });
+  if (res.status === 401 && typeof window !== "undefined")
+    window.dispatchEvent(new Event("ft:unauthorized"));
   if (!res.ok) {
     const error = await res.json().catch(() => ({}));
-    throw new Error(error.detail || `HTTP ${res.status}`);
+    throw new Error(
+      error?.error?.message ??
+        (typeof error?.detail === "string"
+          ? error.detail
+          : "Không thể thực hiện yêu cầu. Vui lòng thử lại."),
+    );
   }
+  if (res.status === 204) return undefined as T;
   return res.json();
 }
 export const stateLabel = (state: string) =>

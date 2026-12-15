@@ -3,7 +3,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 
-const models = ["gpt-4o-mini", "gpt-6-luna", "gpt-6.2-sol"];
+import { useAccount } from "./account";
+
+const cloudModels = ["gpt-4o-mini", "gpt-6-luna"];
+const localModels = [...cloudModels, "gpt-6.2-sol"];
 
 export function ChatModelPicker({
   value,
@@ -14,6 +17,7 @@ export function ChatModelPicker({
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
+  const models = useAccount().mode === "local" ? localModels : cloudModels;
   const listId = useId();
   const root = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<number | null>(null);

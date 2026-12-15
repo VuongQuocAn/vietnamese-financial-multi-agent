@@ -1,5 +1,6 @@
 "use client";
 import { Suspense, useEffect, useRef } from "react";
+import { AccountButton, useAccount } from "./account";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowUpRight, Menu, Moon, Sun, X } from "lucide-react";
@@ -33,21 +34,14 @@ export function Brand() {
   );
 }
 export function ThemeButton() {
-  function toggle() {
-    const root = document.documentElement;
-    const next = root.dataset.theme === "dark" ? "light" : "dark";
-    root.dataset.theme = next;
-    try {
-      localStorage.setItem("ft-theme", next);
-    } catch {}
-  }
+  const { toggleTheme } = useAccount();
   return (
     <button
       className="icon-button theme-button"
       title="Đổi giao diện sáng / tối"
       aria-label="Đổi giao diện sáng / tối"
       type="button"
-      onClick={toggle}
+      onClick={toggleTheme}
     >
       <Moon size={19} />
       <Sun size={20} />
@@ -94,6 +88,7 @@ export default function Navigation() {
       <nav aria-label="Điều hướng chính">{links}</nav>
       <div className="site-actions">
         <ThemeButton />
+        <AccountButton />
         {home && (
           <Link className="primary" href="/chat">
             Mở trợ lý <ArrowUpRight size={17} />

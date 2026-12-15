@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { useAccount } from "./account";
+import { canEditDocument } from "@/lib/documents";
 import { ProcessingPanel } from "./processing-panel";
 import Link from "next/link";
 import {
@@ -45,6 +47,8 @@ export function MetadataReview({
   session?: string;
 }) {
   const [doc, setDoc] = useState<Document | null>(null);
+  const { mode } = useAccount();
+  const editable = canEditDocument(mode, doc);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [retrying, setRetrying] = useState(false);
@@ -79,7 +83,7 @@ export function MetadataReview({
   }, [id, reload]);
 
   async function retry(operation: "preflight" | "extract" = "preflight") {
-    if (!doc || retrying) return;
+    if (!doc || !editable || retrying) return;
     setRetrying(true);
     setError("");
     try {
@@ -142,7 +146,7 @@ export function MetadataReview({
         <h1>Thông tin tài liệu</h1>
         {doc && (
           <p className="page-description document-filename">
-            {doc.filename} · {doc.page_count} trang ·{" "}
+            {doc.display_name || doc.filename} · {doc.page_count} trang ·{" "}
             {(doc.size_bytes / 1024 / 1024).toFixed(2)} MiB
           </p>
         )}
@@ -308,7 +312,7 @@ export function MetadataReview({
                 >
                   <ExternalLink size={16} aria-hidden="true" /> Mở PDF gốc
                 </a>
-                {!active(doc) && doc.metadata.accepted && (
+                {editable && !active(doc) && doc.metadata.accepted && (
                   <button
                     className="button primary"
                     disabled={retrying}
@@ -325,7 +329,7 @@ export function MetadataReview({
                           : "Phân tích báo cáo"}
                   </button>
                 )}
-                {!active(doc) && !doc.latest_result && (
+                {editable && !active(doc) && !doc.latest_result && (
                   <button
                     className="button"
                     disabled={retrying}
@@ -432,17 +436,20 @@ export function MetadataReview({
                   Tài liệu sẵn sàng để phân tích. Chưa có kết quả trích xuất.
                 </p>
               )}
-              {!active(doc) && doc.stage !== "needs_confirmation" && (
-                <button
-                  className="button"
-                  aria-expanded={editing}
-                  onClick={() => setEditing(!editing)}
-                >
-                  <FileCheck2 size={16} aria-hidden="true" />
-                  {editing ? "Đóng chỉnh sửa" : "Chỉnh sửa thông tin"}
-                </button>
-              )}
-              {(editing || doc.stage === "needs_confirmation") &&
+              {editable &&
+                !active(doc) &&
+                doc.stage !== "needs_confirmation" && (
+                  <button
+                    className="button"
+                    aria-expanded={editing}
+                    onClick={() => setEditing(!editing)}
+                  >
+                    <FileCheck2 size={16} aria-hidden="true" />
+                    {editing ? "Đóng chỉnh sửa" : "Chỉnh sửa thông tin"}
+                  </button>
+                )}
+              {editable &&
+                (editing || doc.stage === "needs_confirmation") &&
                 !active(doc) && (
                   <MetadataForm
                     key={`${doc.id}:${doc.metadata_revision}:${doc.job?.id}`}

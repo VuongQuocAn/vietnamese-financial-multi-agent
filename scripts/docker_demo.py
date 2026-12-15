@@ -1,4 +1,5 @@
 """Start the web demo with a verified query cache and a persistent user library."""
+
 import json
 import os
 import shutil
@@ -8,8 +9,12 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from vietnamese_financial_multi_agent.core.runtime_assets import ensure_assets, installation_lock, sha
 from run_web_demo import main
+from vietnamese_financial_multi_agent.core.runtime_assets import (
+    ensure_assets,
+    installation_lock,
+    sha,
+)
 
 
 def download(cache, item):
@@ -27,10 +32,8 @@ def download(cache, item):
     return target
 
 
-def start():
-    state = Path("/state")
-    cache = Path(os.environ["DACNTT_CACHE_DIR"])
-    assets = ensure_assets()
+def prepare_library(state, cache):
+    state.mkdir(parents=True, exist_ok=True)
     library = state / "library"
     with installation_lock(state, "demo-seed"):
         if not library.exists():
@@ -40,14 +43,30 @@ def start():
                 with zipfile.ZipFile(download(cache, lock)) as z:
                     z.extractall(stage)
                 for pdf in lock["pdfs"]:
-                    original = stage / "documents-store/documents" / pdf["document"] / "original.pdf"
+                    original = (
+                        stage / "documents-store/documents" / pdf["document"] / "original.pdf"
+                    )
                     shutil.copyfile(download(cache, pdf), original)
                 stage.rename(library)
     if not (library / "sessions.sqlite3").is_file():
         raise RuntimeError("Thiếu sessions.sqlite3 trong volume thư viện.")
+    return library
+
+
+def start():
+    cache = Path(os.environ["DACNTT_CACHE_DIR"])
+    assets = ensure_assets()
+    library = prepare_library(Path("/state"), cache)
     sys.argv[1:] = ["--host", "0.0.0.0", "--assets", str(assets), "--storage", str(library)]
     main()
 
 
 if __name__ == "__main__":
-    start()
+    if sys.argv[1:2] == ["--prepare-public-library"]:
+        state = Path(sys.argv[2])
+        if (state / "library").exists():
+            raise SystemExit("Thư mục library đã tồn tại. Hãy kiểm tra nguồn dữ liệu.")
+        with tempfile.TemporaryDirectory() as cache:
+            print(prepare_library(state, Path(cache)))
+    else:
+        start()

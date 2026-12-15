@@ -57,7 +57,9 @@ class SessionService:
 def snapshot_path(store, doc, attempt_id):
     if attempt_id not in doc["_attempts"]:
         fail(404, "attempt_not_found", "Không tìm thấy phiên xử lý của tài liệu.")
-    return safe_path(store.root, "documents", doc["id"], "attempts", attempt_id, "result.json")
+    return safe_path(
+        store.root_for(doc["id"]), "documents", doc["id"], "attempts", attempt_id, "result.json"
+    )
 
 
 def read_result(store, identifier, attempt_id):
@@ -147,7 +149,9 @@ def _saved_page_index(root, manifest_path):
 
 
 def saved_pages(store, result):
-    root = safe_path(store.root, "eo", result["document_id"], result["attempt_id"])
+    root = safe_path(
+        store.root_for(result["document_id"]), "eo", result["document_id"], result["attempt_id"]
+    )
     manifests = list((root / "corpus").glob("*/manifest.json"))
     if len(manifests) > 1:
         fail(409, "ambiguous_snapshot", "Phiên có nhiều manifest nguồn.")

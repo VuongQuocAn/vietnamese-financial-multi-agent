@@ -84,7 +84,7 @@ export function DocumentPicker({ selectedLabel }: { selectedLabel?: string }) {
                     >
                       {doc.company_name ?? doc.filename} ·{" "}
                       {doc.reporting_year ?? "Chưa xác định năm"} ·{" "}
-                      {doc.filename}
+                      {doc.display_name || doc.filename}
                     </Link>
                     <span className="muted">
                       {stateLabels[doc.state] ?? doc.state}

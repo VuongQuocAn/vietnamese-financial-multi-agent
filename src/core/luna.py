@@ -51,14 +51,36 @@ class Ledger:
                 "SELECT total(known),total(unknown),total(reserved) FROM calls"
             ).fetchone()
             return dict(
-                known=int(k), unknown=int(u), reserved=int(r), remaining=self.limit - int(k + u + r)
+                known=int(k),
+                unknown=int(u),
+                reserved=int(r),
+                remaining=self.limit - int(k + u + r) if self.limit is not None else None,
             )
 
-    def reserve(self, digest, page, inputs, outputs):
+    def checkpoint(self):
+        with self.lock:
+            return self.db.execute("SELECT coalesce(max(id),0) FROM calls").fetchone()[0]
+
+    def since(self, checkpoint):
+        """One document coordinator per ledger. Count retries only once per page."""
+        with self.lock:
+            pages, cost, tokens, unknown = self.db.execute(
+                """SELECT count(DISTINCT page), coalesce(sum(known),0),
+                     coalesce(sum(input+output),0), coalesce(sum(unknown),0)+coalesce(sum(reserved),0)
+                FROM calls WHERE id > ? AND result IS NOT 'not_sent'""",
+                (checkpoint,),
+            ).fetchone()
+            return pages, Decimal(cost) / NANO, tokens, bool(unknown)
+
+    @staticmethod
+    def ceiling(inputs, outputs):
         # Standard rate. Reserve even full cache write premium for every input.
-        upper = inputs * 125 + outputs * 500
+        return inputs * 125 + outputs * 500
+
+    def reserve(self, digest, page, inputs, outputs):
+        upper = self.ceiling(inputs, outputs)
         with self.lock, self.db:
-            if upper > self.totals()["remaining"]:
+            if self.limit is not None and upper > self.totals()["remaining"]:
                 raise OcrError("budget")
             return self.db.execute(
                 "INSERT INTO calls(digest,page,sent,status,reserved) VALUES(?,?,?,'sending',?)",
@@ -91,6 +113,7 @@ class Ledger:
                     number,
                 ),
             )
+            return usd is not None
 
     def close(self):
         self.db.close()
@@ -110,8 +133,15 @@ def retry_delay(value):
 
 
 class Luna:
-    def __init__(self, root, *, transport=None):
+    CAPS = {"high": (24000, 10000), "original": (48000, 16000)}
+    MAX_COST = Decimal(Ledger.ceiling(*CAPS["original"])) / NANO
+
+    def __init__(self, root, *, transport=None, cloud=False):
         self.ledger = Ledger(root / "ocr-costs.sqlite3", os.getenv("DACNTT_OCR_BUDGET_USD", "1"))
+        self.cloud = cloud
+        if cloud:
+            # The account's monthly reservation replaces the local lifetime spending cap.
+            self.ledger.limit = None
         self.http = httpx.Client(timeout=httpx.Timeout(150, connect=15), transport=transport)
         self.rpm = max(1, int(os.getenv("DACNTT_OCR_RPM", "40")))
         self.tpm = max(1, int(os.getenv("DACNTT_OCR_TPM", "180000")))
@@ -157,11 +187,10 @@ class Luna:
             )
         except ValueError:
             raise OcrError("missing_key") from None
-        cap = 10000 if detail == "high" else 16000
+        upper, cap = self.CAPS[detail]
         if len(json.dumps(schema)) > 7500 or len(image) > 20_000_000:
             raise OcrError("input_limit")
         # One bounded raster, no history, tools or untrusted text appended to the prompt.
-        upper = 24000 if detail == "high" else 48000
         entry = self.throttle(upper + cap, cancelled)
         data = {
             "model": MODEL,
@@ -201,9 +230,13 @@ class Luna:
         start = time.monotonic()
         usage = None
         result = "interrupted"
-        try:
-            if before_send:
+        if before_send:
+            try:
                 before_send(number)
+            except Exception:
+                self.ledger.settle(number, {"input_tokens": 0, "output_tokens": 0}, "not_sent", 0)
+                raise
+        try:
             response = self.http.post(
                 DEFAULT_OPENAI_BASE_URL + "/responses",
                 headers={"Authorization": "Bearer " + settings.api_key},
@@ -273,4 +306,9 @@ class Luna:
             )
             raise OcrError(result) from None
         finally:
-            self.ledger.settle(number, usage, result, round((time.monotonic() - start) * 1000))
+            known = self.ledger.settle(
+                number, usage, result, round((time.monotonic() - start) * 1000)
+            )
+            if self.cloud and not known:
+                # Do not retry a transport/provider failure with ambiguous billing.
+                raise OcrError("unknown_cost") from None

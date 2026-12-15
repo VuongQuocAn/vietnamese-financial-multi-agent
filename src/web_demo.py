@@ -22,7 +22,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from dotenv import dotenv_values
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -279,7 +279,11 @@ class WebObservation:
                 for g in plan.get("obligations", [])
             }
             return plan
-        if self.uploaded_report and role == "verification" and len(self.resolution["selected"]) == 1:
+        if (
+            self.uploaded_report
+            and role == "verification"
+            and len(self.resolution["selected"]) == 1
+        ):
             prompt += (
                 "\nĐối chiếu riêng danh tính báo cáo đã ghim và kỳ của ô theo tiêu đề cột."
                 " Một báo cáo có thể trình bày nhiều kỳ. Dùng kỳ của cột để kiểm số liệu."
@@ -311,7 +315,8 @@ class WebObservation:
                         filing
                         for part in parts
                         for filing in part["filings"]
-                        if f" {normalize_search(filing)} " in f" {normalize_search(candidate['answer'])} "
+                        if f" {normalize_search(filing)} "
+                        in f" {normalize_search(candidate['answer'])} "
                     }
                     if not assigned and len(named) == 1:
                         matches = [
@@ -371,7 +376,9 @@ class WebObservation:
             self.notify("evidence", "start")
         return super().plan_mh_join(active, step, guide)
 
-    execute_mh_join = observed("evidence", start=False, end=False)(EvidenceObligationAgent.execute_mh_join)
+    execute_mh_join = observed("evidence", start=False, end=False)(
+        EvidenceObligationAgent.execute_mh_join
+    )
     mh_join_feedback = observed("evidence", start=False)(EvidenceObligationAgent.mh_join_feedback)
     bind_proposal = observed("verifier", end=False)(EvidenceObligationAgent.bind_proposal)
     reasoning = observed("reasoning")(EvidenceObligationAgent.reasoning)
@@ -395,7 +402,8 @@ class ObservedAgent(WebObservation, EOGraphAgent):
     def execution_route(self, route, goals):
         self.independent_results = (
             bool(getattr(self, "output_routes", {}))
-            and len(goals) > 1 and any(g.get("result") == "calculation" for g in goals)
+            and len(goals) > 1
+            and any(g.get("result") == "calculation" for g in goals)
         )
         if self.independent_results:
             return "MH"
@@ -430,8 +438,13 @@ class ObservedHybrid(WebObservation, HybridAgent):
     def run_initialized(self):
         # Attached reports label mixed lookup/calculation requests MH.
         goals = getattr(self, "original_goals", [])
-        if (self.obligations and self.route == "MH" and getattr(self, "output_routes", {})
-                and len(goals) > 1 and any(g.get("result") == "calculation" for g in goals)):
+        if (
+            self.obligations
+            and self.route == "MH"
+            and getattr(self, "output_routes", {})
+            and len(goals) > 1
+            and any(g.get("result") == "calculation" for g in goals)
+        ):
             result = self.project_outputs(goals)
             if result is not None:
                 return result
@@ -442,6 +455,8 @@ WEB_RUNNERS = {"hybrid": ObservedHybrid, "langgraph": ObservedAgent}
 
 
 class Store:
+    personal = None
+
     def __init__(self, root):
         self.root = root
         root.mkdir(parents=True, exist_ok=True)
@@ -533,6 +548,9 @@ class Store:
                     "INSERT INTO report_sessions VALUES(?,?,?,?)",
                     (row["id"], report["document"], report["attempt"], report["filing"]),
                 )
+            if self.personal:
+                self.personal.save_session(row["id"])
+                row.update(scope="personal", updated=self.personal.updated[row["id"]])
         return row
 
     def runs(self, session):
@@ -628,6 +646,8 @@ class Store:
                 created=time.time(),
                 result=None,
             )
+            if self.personal and row["state"] == "queued":
+                self.personal.reserve(row)
             self.db.execute(
                 "INSERT INTO runs(id,session,client_key,question,resolved,state,created,result,model,document,attempt,filing) VALUES(:id,:session,:client_key,:question,"
                 ":resolved,:state,:created,:result,:model,:document,:attempt,:filing)",
@@ -635,7 +655,22 @@ class Store:
             )
             self.db.execute("UPDATE runs SET reports=? WHERE id=?", (json.dumps(ready), row["id"]))
             row["reports"] = ready
-            self.db.execute("UPDATE sessions SET title=? WHERE id=?", (question[:70], session))
+            if (
+                not self.personal
+                or not self.db.execute(
+                    "SELECT 1 FROM runs WHERE session=? AND id<>?", (session, row["id"])
+                ).fetchone()
+            ):
+                self.db.execute("UPDATE sessions SET title=? WHERE id=?", (question[:70], session))
+            if self.personal:
+                try:
+                    self.personal.save_run(row["id"])
+                except Exception:
+                    if row["state"] == "queued":
+                        self.personal.data.settle(
+                            row["id"], Decimal(0), status="cancelled", units=0
+                        )
+                    raise
             return row, True
 
     def refresh_attachment(self, document):
@@ -718,8 +753,11 @@ class Demo:
         self.runner = env.get("DACNTT_WEB_RUNNER", "hybrid").strip().lower()
         if self.runner not in WEB_RUNNERS:
             raise ValueError("DACNTT_WEB_RUNNER must be hybrid or langgraph")
-        self.settings = (OpenAISettings.from_environment(env) if env.get("OPENAI_API_KEY", "").strip()
-                         else OpenAISettings(self.cli.URL, "", "gpt-4o-mini"))
+        self.settings = (
+            OpenAISettings.from_environment(env)
+            if env.get("OPENAI_API_KEY", "").strip()
+            else OpenAISettings(self.cli.URL, "", "gpt-4o-mini")
+        )
         rates = OPENAI_PRICING.get(self.settings.model)
         if self.settings.base_url != self.cli.URL or not rates:
             raise ValueError("Web budget requires a provider/model with known CLI pricing")
@@ -747,15 +785,26 @@ class Demo:
         self.graph_lock = RLock()
 
     def report_filename(self, report):
-        metadata = self.store.root / "documents-store/documents" / report["document"] / "document.json"
+        if self.store.personal:
+            return self.store.documents.load(report["document"])["filename"]
+        metadata = (
+            self.store.root / "documents-store/documents" / report["document"] / "document.json"
+        )
         return json.loads(metadata.read_bytes())["filename"]
 
     def resolve_question(self, run, gateway, question):
         history = self.store.runs(run["session"])
         prior = [
-            {"question": r["resolved"], "pages": sorted({
-                c["page"] for c in (r.get("result") or {}).get("citations", []) if c.get("page")
-            })}
+            {
+                "question": r["resolved"],
+                "pages": sorted(
+                    {
+                        c["page"]
+                        for c in (r.get("result") or {}).get("citations", [])
+                        if c.get("page")
+                    }
+                ),
+            }
             for r in history
             if r["id"] != run["id"]
             and r["state"] == "done"
@@ -784,7 +833,7 @@ class Demo:
                                     for report in run.get("reports") or []
                                 ],
                             ),
-                            ensure_ascii=False
+                            ensure_ascii=False,
                         ),
                     ),
                 ],
@@ -821,6 +870,7 @@ class Demo:
         run_id = run["id"]
         self.store.update(run_id, state="running")
         report_hybrid = None
+        budget = None
         try:
             report = (
                 {k: run[k] for k in ("document", "attempt", "filing")}
@@ -830,7 +880,9 @@ class Demo:
             reports = run.get("reports") or ([report] if report else [])
             settings = replace(self.settings, model=run.get("model") or self.settings.model)
             budget = self.cli.Budget(
-                self.budget.limit - self.budget.total - self.budget.unknown_usage_bound,
+                self.store.personal.qa_cap
+                if self.store.personal
+                else self.budget.limit - self.budget.total - self.budget.unknown_usage_bound,
                 tuple(x / Decimal(1000000) for x in WEB_RATES[settings.model]),
             )
             resolver = self.resolver
@@ -838,7 +890,10 @@ class Demo:
                 from .api.report_assets import AttachedReports
 
                 resolver = report_hybrid = AttachedReports(
-                    self.store.root / "documents-store/eo", reports
+                    self.store.documents
+                    if self.store.personal
+                    else self.store.root / "documents-store/eo",
+                    reports,
                 )
             if not report and self.hybrid is None:
                 self.hybrid = HybridRAGTool()
@@ -909,6 +964,9 @@ class Demo:
             state = "technical_failure" if result["status"] == "technical_failure" else "done"
             # Structured presentation is available on GET. Legacy model prose is
             # opt-in via POST /presentation, never on a read or replay.
+            if self.store.personal:
+                for internal in ("evidence_index", "tool_traces", "mh_source_choices"):
+                    result.pop(internal, None)
             self.store.update(run_id, state=state, result=result)
             self.store.event(
                 run_id,
@@ -926,6 +984,8 @@ class Demo:
         finally:
             if report_hybrid:
                 report_hybrid.close()
+            if self.store.personal:
+                self.store.personal.finish(run_id, budget)
 
     def request_explanation(self, identifier):
         with self.store.lock, self.store.db:
@@ -1176,6 +1236,7 @@ class Demo:
 
 
 class Preferences(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=120)
     model: ModelName | None = None
     document: UUID | None = None
 
@@ -1193,15 +1254,39 @@ class TurnRequest(Preferences):
 
 
 def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=None):
+    mode = os.getenv("FINTRACE_MODE", "local")
+    if mode == "cloud":
+        from .api.cloud_auth import cloud_app
+
+        return cloud_app(root, assets, _workspace_app)
+    if mode != "local":
+        raise ValueError("FINTRACE_MODE must be local or cloud")
+    return _workspace_app(root, storage, assets, budget, demo=demo)
+
+
+def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, guest=False):
+    from fastapi.responses import JSONResponse
+
     from .api.chat_attachments import advance_attachments
     from .api.cloud import CloudIndex, cloud
+    from .api.document_store import DocumentError
     from .api.main import create_app as create_documents
 
-    documents = create_documents(storage_root=storage / "documents-store")
+    documents = create_documents(
+        storage_root=storage / "documents-store",
+        personal=personal,
+        max_upload_bytes=int(os.getenv("FINTRACE_PDF_MB", "20")) * 1024 * 1024
+        if personal
+        else None,
+    )
 
     def require_qa_key():
+        if personal and (not personal.enabled or not app.state.demo.settings.api_key):
+            raise HTTPException(403, "AI trả phí đang tắt. Bạn vẫn có thể xem ví dụ và lịch sử.")
         if not app.state.demo.settings.api_key:
-            raise HTTPException(503, "Điền OPENAI_API_KEY trong Source/.env và khởi động lại để hỏi câu mới.")
+            raise HTTPException(
+                503, "Điền OPENAI_API_KEY trong Source/.env và khởi động lại để hỏi câu mới."
+            )
 
     def bind_chat_upload(temporary, filename, raw):
         import hashlib
@@ -1218,6 +1303,9 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         if turn.question:
             require_qa_key()
         session, key = str(turn.session), str(turn.client_key)
+        if personal:
+            personal.protect(session)
+            personal.load_history(session)
         with store.lock, store.db:
             store.runs(session)
             old = store.db.execute(
@@ -1243,7 +1331,9 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
             doc, created = docs.ingest_or_reuse(temporary, filename)
             for attached in store.reports(session):
                 existing = docs.load(attached["document"])
-                if existing["content_id"] == doc["content_id"]:
+                if existing["content_id"] == doc["content_id"] and not (
+                    personal and existing["id"] in personal.public.public_ids
+                ):
                     doc, created = existing, False
                     break
             if not created:
@@ -1263,6 +1353,8 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
                 run, _ = store.enqueue(session, key, turn.question, turn.model, doc["id"])
             else:
                 store.attach(session, doc["id"])
+                if personal:
+                    personal.save_session(session)
         if run and run["state"] == "queued":
             app.state.demo.pool.submit(app.state.demo.execute, run)
         return doc, created
@@ -1274,13 +1366,16 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         app.state.demo = demo or Demo(root, storage, assets, budget)
         try:
             async with documents.router.lifespan_context(documents):
+                if personal:
+                    personal.jobs = documents.state.jobs
+                    await asyncio.to_thread(personal.restore_sessions, app.state.demo.store)
                 app.state.cloud = CloudIndex(app.state.demo, documents.state.store)
                 app.state.demo.store.documents = documents.state.store
                 documents.state.publish = app.state.cloud.sync_document
                 stop = asyncio.Event()
 
                 async def monitor():
-                    while not stop.is_set():
+                    while not guest and not stop.is_set():
                         try:
                             await asyncio.to_thread(
                                 advance_attachments, app.state.demo, documents.state
@@ -1305,9 +1400,22 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
 
     app = FastAPI(title="DACNTT · EO local demo", lifespan=lifespan)
 
+    @app.middleware("http")
+    async def mode_boundary(request, call_next):
+        expected = "cloud" if guest or personal else "local"
+        if request.headers.get("x-fintrace-mode", expected) != expected:
+            return JSONResponse({"detail": "Chế độ web và API không khớp."}, status_code=503)
+        return await call_next(request)
+
+    @app.exception_handler(DocumentError)
+    async def document_error(request, error):
+        return JSONResponse({"detail": error.message}, status_code=error.status)
+
     @app.get("/api/health")
     def health():
         d = app.state.demo
+        if guest or personal:
+            return {"status": "ready", "mode": "cloud", "runner": d.runner}
         return dict(
             status="ready",
             verification_mode=getattr(app.state, "verification_mode", "live"),
@@ -1324,6 +1432,8 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
 
         if action not in {"chat", "graph"}:
             raise HTTPException(404)
+        if guest or personal:
+            documents.state.store.load(str(document))
         try:
             resolver = report_assets(documents.state.store, str(document), str(attempt))
         except Exception as exc:
@@ -1348,6 +1458,12 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         store = app.state.demo.store
         with store.lock, store.db:
             store.runs(str(session))
+            if personal and values.title is not None:
+                if not values.title.strip():
+                    raise HTTPException(422, "Tên hội thoại không được để trống.")
+                store.db.execute(
+                    "UPDATE sessions SET title=? WHERE id=?", (values.title.strip(), str(session))
+                )
             if values.model:
                 store.db.execute(
                     "UPDATE sessions SET model=? WHERE id=?", (values.model, str(session))
@@ -1355,6 +1471,9 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
             if values.document:
                 documents.state.store.load(str(values.document))
                 store.attach(str(session), str(values.document))
+            if personal:
+                personal.save_session(str(session))
+                return next(r for r in sessions() if r["id"] == str(session))
         return {"saved": True}
 
     @app.post("/api/sessions/{session}/documents")
@@ -1369,6 +1488,8 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
                 if doc["content_id"] not in known:
                     store.attach(str(session), doc["id"])
                     known.add(doc["content_id"])
+            if personal:
+                personal.save_session(str(session))
         return store.reports(str(session))
 
     @app.delete("/api/sessions/{session}/documents/{document}")
@@ -1383,6 +1504,8 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
                 "DELETE FROM report_sessions WHERE session=? AND document=?",
                 (str(session), str(document)),
             )
+            if personal:
+                personal.save_session(str(session))
         return store.reports(str(session))
 
     @app.get("/api/attachments/{document}")
@@ -1403,7 +1526,12 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
                 documents.state.store, str(document), row["attempt"]
             )["created_at"]
         doc = documents.state.store.load(str(document))
-        return dict(row, coverage=coverage, qa_ready=doc.get("qa_ready", row["stage"] == "ready"))
+        return dict(
+            row,
+            scope=documents.state.store.scope(str(document)),
+            coverage=coverage,
+            qa_ready=doc.get("qa_ready", row["stage"] == "ready"),
+        )
 
     @app.post("/api/attachments/{document}/retry")
     def retry_attachment(document: UUID):
@@ -1471,7 +1599,12 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         location = None
         page = None
         if scope:
-            pinned = documents.state.store.root / "eo" / scope["document"] / scope["attempt"]
+            pinned = (
+                documents.state.store.root_for(scope["document"])
+                / "eo"
+                / scope["document"]
+                / scope["attempt"]
+            )
             try:
                 page = citation_page(pinned, ref)
                 location = source_location(page, ref["pointer"]) if page else None
@@ -1480,7 +1613,10 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         if "rows" in parts and page is None:
             resolver = (
                 resolver_at(
-                    documents.state.store.root / "eo" / scope["document"] / scope["attempt"]
+                    documents.state.store.root_for(scope["document"])
+                    / "eo"
+                    / scope["document"]
+                    / scope["attempt"]
                 )
                 if scope
                 else d.resolver
@@ -1540,7 +1676,16 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
 
     @app.get("/api/sessions")
     def sessions():
-        return app.state.demo.store.sessions()
+        rows = app.state.demo.store.sessions()
+        if personal or guest:
+            for row in rows:
+                row["scope"] = (
+                    "personal" if personal and row["id"] not in personal.samples else "public"
+                )
+                row["updated"] = (
+                    personal.updated.get(row["id"], row["created"]) if personal else row["created"]
+                )
+        return rows
 
     @app.post("/api/sessions")
     def create_session():
@@ -1549,7 +1694,10 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
     @app.get("/api/sessions/{session}/runs")
     def runs(session: UUID):
         rows = app.state.demo.store.runs(str(session))
-        return [dict(row, reading=answer_reading(row)) for row in rows]
+        return [
+            dict(personal.decorate(row) if personal else row, reading=answer_reading(row))
+            for row in rows
+        ]
 
     @app.post("/api/sessions/{session}/runs")
     def send(session: UUID, request: TurnRequest):
@@ -1574,7 +1722,7 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
     @app.get("/api/runs/{run}")
     def run(run: UUID):
         row = app.state.demo.store.run(str(run))
-        return dict(row, reading=answer_reading(row))
+        return dict(personal.decorate(row) if personal else row, reading=answer_reading(row))
 
     @app.post("/api/runs/{run}/presentation")
     def start_explanation(run: UUID):
@@ -1591,7 +1739,7 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         return trace_cards(row) if (row.get("result") or {}).get("obligations") else []
 
     @app.get("/api/runs/{run}/events")
-    async def events(run: UUID, after: int = 0, last_event_id: str = Header("")):
+    async def events(run: UUID, request: Request, after: int = 0, last_event_id: str = Header("")):
         d, run_id = app.state.demo, str(run)
         if last_event_id.isascii() and last_event_id.isdecimal() and len(last_event_id) <= 18:
             after = max(after, int(last_event_id))
@@ -1600,6 +1748,8 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         async def stream():
             nonlocal after
             while True:
+                if time.time() >= request.scope.get("fintrace_expiry", float("inf")):
+                    break
                 terminal = d.store.run(run_id)["state"] not in {
                     "waiting_document",
                     "queued",
@@ -1626,7 +1776,7 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         return app.state.demo.resolver.metadata
 
     @app.get("/api/graph/reports")
-    def graph_reports():
+    def graph_reports(library: Literal["all", "personal", "public"] = "all"):
         demo = app.state.demo
         reports = [dict(filing=key, name=key) for key in demo.resolver.metadata]
         with demo.store.lock:
@@ -1635,6 +1785,10 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
             ).fetchall()
         for row in rows:
             reports.append(dict(row, name=documents.state.store.load(row["document"])["filename"]))
+        if personal or guest:
+            for row in reports:
+                row["scope"] = documents.state.store.scope(row.get("document"))
+            return [r for r in reports if library in ("all", r["scope"])]
         return reports
 
     def graph_resolver(document, attempt):
@@ -1644,7 +1798,9 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
                 raise HTTPException(422, "Thiếu phiên trích xuất")
             from .api.report_assets import resolver_at
 
-            root = app.state.demo.store.root / "documents-store/eo" / str(document) / str(attempt)
+            root = (
+                documents.state.store.root_for(str(document)) / "eo" / str(document) / str(attempt)
+            )
             if not root.is_dir():
                 raise HTTPException(404, "Chưa có chỉ mục của tài liệu")
             resolver = resolver_at(root)
@@ -1671,7 +1827,16 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         node: str | None = None,
         limit: int = Query(50, ge=5, le=80),
         scope: Literal["region", "report"] = "region",
+        library: Literal["all", "personal", "public"] = "all",
     ):
+        if personal or guest:
+            if document:
+                documents.state.store.load(str(document))
+            if library not in (
+                "all",
+                documents.state.store.scope(str(document) if document else None),
+            ):
+                raise HTTPException(404)
         d = app.state.demo
         ref = None
         if run:
@@ -1693,5 +1858,7 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
         )
 
     app.get("/api/cloud")(cloud)
+    if personal:
+        personal.routes(app, documents, report_directory)
     app.mount("/", documents)
     return app

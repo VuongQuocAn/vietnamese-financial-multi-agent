@@ -1,9 +1,15 @@
+import json
 import threading
 import time
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
+import httpx
 import pypdfium2 as pdfium
 import pytest
+from fastapi import HTTPException
 from vietnamese_financial_multi_agent.api import document_jobs as dj
 from vietnamese_financial_multi_agent.api.document_jobs import Prediction, metadata_for
 from vietnamese_financial_multi_agent.api.document_store import DocumentError, DocumentStore
@@ -249,3 +255,115 @@ def test_form_conflict_after_truncated_page_rotates_once(tmp_path, monkeypatch):
         assert renders == [(150, 0), (200, 0), (250, 180)]
     finally:
         jobs.close()
+
+
+@pytest.mark.parametrize("outcome", ["off", "quota", "success", "timeout", "checkpoint"])
+def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome):
+    store = DocumentStore(tmp_path / "state")
+    doc, _ = upload(tmp_path, store, 2)
+    key = doc["id"]
+    cloud = store.personal = SimpleNamespace(
+        data=Mock(),
+        enabled=outcome != "off",
+        budget=Decimal("5"),
+        qa_limit=5,
+        ocr_limit=50,
+        snapshot=Mock(),
+    )
+    store.public_store = SimpleNamespace(public_ids=set())
+    if outcome == "quota":
+        cloud.data.reserve.side_effect = HTTPException(429, "quota")
+    if outcome == "checkpoint":
+
+        def persist(identifier, metadata_only=False):
+            if metadata_only and any(p.get("sending") for p in store.load(identifier)["pages"]):
+                raise HTTPException(503, "offline")
+
+        cloud.snapshot.side_effect = persist
+    monkeypatch.setenv("OPENAI_API_KEY", "fake")
+    monkeypatch.setattr(
+        dj,
+        "inspect_page",
+        lambda *args: dict(route="vision", reason="scan", geometry={}, coordinates={}),
+    )
+    monkeypatch.setattr(dj, "render_page", lambda *args: b"scan")
+    calls = []
+
+    def read(request):
+        calls.append(request.url.path)
+        if outcome == "timeout" and len(calls) == 2:
+            raise httpx.ReadTimeout("offline")
+        prediction = dict(
+            company_name=None,
+            reporting_year=None,
+            period_text=None,
+            stock_ticker=None,
+            reporting_scope=None,
+            statement_type=None,
+            content=dict(
+                complete=True,
+                blocks=[
+                    dict(kind="paragraph", text="A page", rows=[], columns=[], uncertain=False)
+                ],
+            ),
+        )
+        return httpx.Response(
+            200,
+            json=dict(
+                status="completed",
+                usage=dict(input_tokens=10, output_tokens=5),
+                output=[
+                    dict(
+                        type="message",
+                        content=[dict(type="output_text", text=json.dumps(prediction))],
+                    )
+                ],
+            ),
+        )
+
+    worker = dj.DocumentJobs(store, workers=1)
+    worker.api.http.close()
+    worker.api.http = httpx.Client(transport=httpx.MockTransport(read))
+    try:
+        assert store.load(key)["stage"] == "uploaded"
+        worker.submit(key, doc["metadata_revision"], str(uuid4()))
+        result = wait_for(
+            store,
+            key,
+            {"success": "needs_confirmation", "timeout": "partial"}.get(outcome, "failed"),
+        )
+        if outcome in ("off", "quota"):
+            assert result["job"]["error"]["code"] == (
+                "ai_disabled" if outcome == "off" else "ocr_limit"
+            )
+            assert not calls and not cloud.data.settle.called
+            assert cloud.data.reserve.called == (outcome == "quota")
+        else:
+            request, kind, count, amount = cloud.data.reserve.call_args.args
+            assert key in request and kind == "ocr" and count == 2 and amount > 0
+            if outcome == "success":
+                cloud.data.settle.assert_called_once_with(
+                    request, Decimal("0.000007"), tokens=30, units=2, status="completed"
+                )
+                worker.control(key, "reprocess")
+                assert all(
+                    x["state"] == "cached"
+                    for x in wait_for(store, key, "needs_confirmation")["pages"]
+                )
+                assert len(calls) == 2 and cloud.data.reserve.call_count == 1
+            elif outcome == "timeout":
+                assert [x["state"] for x in result["pages"]] == ["completed", "uncertain"]
+                cloud.data.settle.assert_called_once_with(
+                    request, Decimal("0.0000035"), tokens=15, units=2, status="unknown"
+                )
+                worker.control(key, "resume")
+                wait_for(store, key, "partial")
+                assert len(calls) == 2 and cloud.data.reserve.call_count == 1
+            else:
+                assert not calls
+                cloud.data.settle.assert_called_once_with(
+                    request, Decimal(0), tokens=0, units=0, status="failed"
+                )
+    finally:
+        worker.close()
+    assert cloud.snapshot.call_args == ((key,), {})

@@ -2,10 +2,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { FileText, X } from "lucide-react";
+import { useAccount } from "./account";
 import { MetadataForm } from "./metadata-review";
 import {
   api,
   canAsk,
+  canEditDocument,
   pageProgress,
   processingLabel,
   type Document,
@@ -71,6 +73,7 @@ export default function Attachment({
   id,
   number,
   onRemove,
+  readOnly,
   removeDisabled,
   session,
   onStatus,
@@ -78,6 +81,7 @@ export default function Attachment({
   id: string;
   number: number;
   onRemove: () => void;
+  readOnly?: boolean;
   removeDisabled: boolean;
   session: string;
   onStatus: (id: string, message: string) => void;
@@ -85,6 +89,8 @@ export default function Attachment({
   const [doc, setDoc] = useState<(Document & { created_at: string }) | null>(
     null,
   );
+  const { mode } = useAccount();
+  const editable = !readOnly && canEditDocument(mode, doc);
   const [info, setInfo] = useState<Info>({});
   const [error, setError] = useState("");
   const [observedAt, setObservedAt] = useState(0);
@@ -209,15 +215,17 @@ export default function Attachment({
         <FileText size={19} />
         <strong>{label}</strong>
         {doc && <span>{doc.page_count} trang PDF</span>}
-        <button
-          type="button"
-          className="chat-secondary remove-report"
-          aria-label={"Gỡ báo cáo " + label}
-          disabled={removeDisabled}
-          onClick={onRemove}
-        >
-          <X size={14} aria-hidden="true" /> Gỡ báo cáo
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className="chat-secondary remove-report"
+            aria-label={"Gỡ báo cáo " + label}
+            disabled={removeDisabled}
+            onClick={onRemove}
+          >
+            <X size={14} aria-hidden="true" /> Gỡ báo cáo
+          </button>
+        )}
       </div>
       <strong
         className="file-stage"
@@ -254,7 +262,11 @@ export default function Attachment({
           ) : null}
           <div className="chat-document-actions">
             <Link
-              href={`/documents/${id}?session=${encodeURIComponent(session)}`}
+              href={
+                "/documents/" +
+                id +
+                (readOnly ? "" : "?session=" + encodeURIComponent(session))
+              }
             >
               {done ? "Chi tiết báo cáo" : "Xem tiến độ và xử lý lỗi"}
             </Link>
@@ -333,7 +345,7 @@ export default function Attachment({
                 : " · Đang ước tính")}
         </small>
       )}
-      {waiting && doc && (
+      {editable && waiting && doc && (
         <details open>
           <summary>Thông tin báo cáo</summary>
           <MetadataForm doc={doc} onSaved={() => setTick((n) => n + 1)} />
@@ -356,7 +368,8 @@ export default function Attachment({
           ))}
         </details>
       )}
-      {!doc?.stage &&
+      {editable &&
+        !doc?.stage &&
         (info.stage === "error" ||
           ["failed", "interrupted", "partial", "uploaded"].includes(
             doc?.state || "",

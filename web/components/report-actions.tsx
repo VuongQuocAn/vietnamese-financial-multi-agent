@@ -1,22 +1,40 @@
 "use client";
 import { MessagesSquare, Network } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useAccount } from "./account";
 import { api } from "@/lib/api";
 export function ReportActions({
   id,
   attempt,
   turn,
+  scope,
 }: {
   id: string;
   attempt: string;
+  scope?: "public" | "personal";
   turn?: { session: string; run: string; citation: string };
 }) {
+  const router = useRouter();
+  const { mode, openLogin } = useAccount();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   async function open(action: string) {
+    if (mode === "guest" && action === "chat") return openLogin();
     setBusy(true);
     setError("");
     try {
+      if (mode === "user" && scope === "public" && action === "chat") {
+        const session = await api<{ id: string }>("/sessions", {
+          method: "POST",
+        });
+        await api("/sessions/" + session.id + "/documents", {
+          method: "POST",
+          body: JSON.stringify([id]),
+        });
+        router.push("/chat?session=" + encodeURIComponent(session.id));
+        return;
+      }
       const result = await api<{ url: string }>(
         `/reports/${id}/${attempt}/${action}`,
         { method: "POST" },

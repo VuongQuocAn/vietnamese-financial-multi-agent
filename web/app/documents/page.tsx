@@ -4,9 +4,9 @@ import { UploadDropzone } from "@/components/upload-dropzone";
 export default async function DocumentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ session?: string | string[] }>;
+  searchParams: Promise<{ session?: string | string[]; library?: string }>;
 }) {
-  const { session } = await searchParams;
+  const { session, library } = await searchParams;
   return (
     <div className="page library-page">
       <header className="page-heading">
@@ -18,6 +18,8 @@ export default async function DocumentsPage({
       </header>
       <UploadDropzone />
       <DocumentList
+        key={library}
+        initialLibrary={library}
         session={typeof session === "string" ? session : undefined}
       />
     </div>

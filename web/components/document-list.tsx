@@ -15,10 +15,14 @@ import {
   Info,
   ListFilter,
   Paperclip,
+  LockKeyhole,
+  Globe2,
   RotateCw,
   Search,
   X,
 } from "lucide-react";
+import { ManageItem } from "./manage-item";
+import { useAccount } from "./account";
 import { ReportActions } from "./report-actions";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -31,7 +35,6 @@ import {
 } from "@/lib/documents";
 
 type DocumentPage = { items: DocumentSummary[]; total: number; offset: number };
-const limit = 20;
 
 function DocumentState({ state }: { state: string }) {
   const Icon = ["completed", "ready", "qa_ready"].includes(state)
@@ -54,7 +57,23 @@ function searchText(value: string) {
     .replaceAll("đ", "d");
 }
 
-export function DocumentList({ session }: { session?: string }) {
+export function DocumentList({
+  session,
+  initialLibrary,
+}: {
+  session?: string;
+  initialLibrary?: string;
+}) {
+  const { mode, openLogin, refreshAccount } = useAccount();
+  const [library, setLibrary] = useState(
+    mode === "guest"
+      ? "public"
+      : initialLibrary === "personal" || initialLibrary === "public"
+        ? initialLibrary
+        : "all",
+  );
+  const limit = mode === "local" ? 20 : 100;
+  const criteria = mode === "local" ? "" : "&library=" + library;
   const router = useRouter();
   const sessionQuery = session ? "?session=" + encodeURIComponent(session) : "";
   const [data, setData] = useState<DocumentPage | null>(null);
@@ -65,6 +84,7 @@ export function DocumentList({ session }: { session?: string }) {
   const [attaching, setAttaching] = useState(false);
   const [attachError, setAttachError] = useState("");
   const [query, setQuery] = useState("");
+  const [company, setCompany] = useState("");
   const [year, setYear] = useState("");
 
   useEffect(() => {
@@ -73,7 +93,7 @@ export function DocumentList({ session }: { session?: string }) {
     async function load() {
       try {
         const value = await api<DocumentPage>(
-          `/documents?offset=${offset}&limit=${limit}`,
+          `/documents?offset=${offset}&limit=${limit}` + criteria,
           { signal: controller.signal },
         );
         if (controller.signal.aborted) return;
@@ -89,9 +109,40 @@ export function DocumentList({ session }: { session?: string }) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [offset, reload]);
+  }, [offset, reload, criteria, limit]);
+  async function changeDocument(id: string, display_name?: string) {
+    await api(
+      "/documents/" + encodeURIComponent(id),
+      display_name
+        ? {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ display_name }),
+          }
+        : { method: "DELETE" },
+    );
+    if (!display_name) {
+      select((old) => old.filter((x) => x !== id));
+      if (offset && data?.items.length === 1) setOffset(offset - limit);
+      void refreshAccount();
+    }
+    setReload((n) => n + 1);
+  }
+  function switchLibrary(value: string) {
+    if (mode === "guest" && value === "personal") return openLogin();
+    if (value === library) return;
+    setData(null);
+    setLibrary(value);
+    setError("");
+    setOffset(0);
+    resetFilters();
+    const url = new URL(window.location.href);
+    url.searchParams.set("library", value);
+    window.history.replaceState(null, "", url);
+  }
 
   async function attach() {
+    if (mode === "guest") return openLogin();
     if (attaching || !selected.length) return;
     setAttaching(true);
     setAttachError("");
@@ -112,6 +163,7 @@ export function DocumentList({ session }: { session?: string }) {
   }
 
   function resetFilters() {
+    setCompany("");
     setYear("");
     setQuery("");
   }
@@ -127,18 +179,59 @@ export function DocumentList({ session }: { session?: string }) {
   const paginated = !!data && data.total > limit;
   const text = searchText(query.trim());
   const reports = page?.items.filter((doc) => {
-    const title = [doc.filename, doc.stock_ticker, doc.company_name].join(" ");
+    const title = [
+      doc.display_name,
+      doc.filename,
+      doc.stock_ticker,
+      doc.company_name,
+    ].join(" ");
     return (
+      (!company || (doc.company_name || doc.stock_ticker) === company) &&
       (!year || String(doc.reporting_year) === year) &&
       searchText(title).includes(text)
     );
   });
+  const companies = [
+    ...new Set(
+      page?.items
+        .map((doc) => doc.company_name || doc.stock_ticker)
+        .filter((x): x is string => !!x),
+    ),
+  ].sort((a, b) => a.localeCompare(b, "vi"));
   const years = [...new Set(page?.items.map((d) => d.reporting_year))].sort(
     (a, b) => (b ?? 0) - (a ?? 0),
   );
 
   return (
     <section className="report-library" aria-labelledby="documents-title">
+      {mode !== "local" && (
+        <div
+          className="library-scope"
+          role="group"
+          aria-label="Phạm vi thư viện"
+        >
+          {mode === "user" && (
+            <button
+              aria-pressed={library === "all"}
+              onClick={() => switchLibrary("all")}
+            >
+              Tất cả
+            </button>
+          )}
+          <button
+            aria-pressed={library === "public"}
+            onClick={() => switchLibrary("public")}
+          >
+            <Globe2 size={16} /> Công khai
+          </button>
+          <button
+            aria-pressed={library === "personal"}
+            onClick={() => switchLibrary("personal")}
+          >
+            <LockKeyhole size={15} /> Tài liệu của tôi
+          </button>
+        </div>
+      )}
       <div className="library-actions" data-active={!!selected.length}>
         <h2 id="documents-title" tabIndex={-1}>
           Báo cáo {data && <span className="doc-count">{data.total}</span>}
@@ -161,6 +254,20 @@ export function DocumentList({ session }: { session?: string }) {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
+            {mode !== "local" && (
+              <label className="year-filter company-filter">
+                <select
+                  aria-label="Lọc doanh nghiệp"
+                  value={company}
+                  onChange={(e) => setCompany(e.target.value)}
+                >
+                  <option value="">Doanh nghiệp</option>
+                  {companies.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="year-filter">
               <ListFilter size={16} aria-hidden="true" />
               <select
@@ -180,7 +287,7 @@ export function DocumentList({ session }: { session?: string }) {
             </label>
           </div>
         )}
-        {!!data?.total && (
+        {(!!data?.total || !!selected.length) && (
           <div className="attach-reports">
             {selected.length > 0 && (
               <button
@@ -198,7 +305,7 @@ export function DocumentList({ session }: { session?: string }) {
             )}
             <button
               className="button primary"
-              disabled={!selected.length || attaching}
+              disabled={(mode !== "guest" && !selected.length) || attaching}
               onClick={attach}
             >
               <Paperclip size={16} aria-hidden="true" />
@@ -213,7 +320,7 @@ export function DocumentList({ session }: { session?: string }) {
           {attachError}
         </p>
       )}
-      {(text || year) && (
+      {(text || year || company) && (
         <div className="filter-summary">
           <span role="status">
             {reports?.length ?? 0} kết quả {paginated && "trên trang này"}
@@ -247,12 +354,16 @@ export function DocumentList({ session }: { session?: string }) {
             title={
               page.items.length
                 ? "Không tìm thấy báo cáo phù hợp"
-                : "Chưa có tài liệu nào"
+                : library === "personal"
+                  ? "Bạn chưa tải lên tài liệu nào"
+                  : "Chưa có tài liệu nào"
             }
             description={
               page.items.length
                 ? "Thử tên tệp khác hoặc xóa bộ lọc năm."
-                : "Tải báo cáo PDF đầu tiên lên để theo dõi tiến độ và kiểm tra số liệu."
+                : library === "public"
+                  ? "Chưa có báo cáo công khai trong thư viện."
+                  : "Tải báo cáo PDF đầu tiên lên để theo dõi tiến độ và kiểm tra số liệu."
             }
           />
         ) : (
@@ -278,6 +389,7 @@ export function DocumentList({ session }: { session?: string }) {
                         checked={selected.includes(doc.id)}
                         disabled={attaching}
                         onChange={(event) => {
+                          if (mode === "guest") return openLogin();
                           select(
                             event.target.checked
                               ? [...selected, doc.id]
@@ -295,7 +407,19 @@ export function DocumentList({ session }: { session?: string }) {
                       href={`/documents/${doc.id}${sessionQuery}`}
                       className="document-filename"
                     >
-                      {doc.filename}
+                      {doc.display_name || doc.filename}
+                      {mode !== "local" && doc.scope && (
+                        <small>
+                          {doc.scope === "personal" ? "Cá nhân" : "Công khai"}
+                          {doc.size_bytes != null &&
+                            " · " +
+                              (doc.size_bytes / 1048576).toLocaleString(
+                                "vi-VN",
+                                { maximumFractionDigits: 2 },
+                              ) +
+                              " MB"}
+                        </small>
+                      )}
                       {doc.company_name && <small>{doc.company_name}</small>}
                     </Link>
                   </div>
@@ -322,8 +446,17 @@ export function DocumentList({ session }: { session?: string }) {
                     </Link>
                     {doc.latest_result && canAsk(doc) && (
                       <ReportActions
+                        scope={doc.scope}
                         id={doc.id}
                         attempt={doc.latest_result.attempt_id}
+                      />
+                    )}
+                    {mode === "user" && doc.scope === "personal" && (
+                      <ManageItem
+                        kind="tài liệu"
+                        name={doc.display_name || doc.filename}
+                        disabled={attaching}
+                        change={(name) => changeDocument(doc.id, name)}
                       />
                     )}
                   </div>

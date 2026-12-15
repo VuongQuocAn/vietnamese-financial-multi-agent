@@ -96,7 +96,15 @@ export function NodeList({
     </div>
   );
 }
-export function SearchBox({ select, pin }: { select: Select; pin?: Pin }) {
+export function SearchBox({
+  select,
+  pin,
+  library,
+}: {
+  select: Select;
+  pin?: Pin;
+  library?: string;
+}) {
   const [value, type] = useState(""),
     [query, search] = useState(""),
     [cursor, offset] = useState(0),
@@ -116,6 +124,7 @@ export function SearchBox({ select, pin }: { select: Select; pin?: Pin }) {
   }, [value]);
   const q = pinParams(local ? pin : undefined);
   q.set("scope", "search");
+  if (library) q.set("library", library);
   q.set("q", query);
   q.set("cursor", String(cursor));
   const { entry, error } = useCloud(

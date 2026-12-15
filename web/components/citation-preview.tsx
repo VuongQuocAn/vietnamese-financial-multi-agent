@@ -12,11 +12,11 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { BookOpen } from "lucide-react";
 import type { PdfLocation } from "@/lib/evidence";
-import type { Run } from "@/lib/api";
+import { deletedSource, type Run } from "@/lib/api";
 
 export function citationInfo(run: Run, number: number) {
   const citation = run.result?.citations?.[number - 1];
-  if (!citation) return;
+  if (!citation || deletedSource(run, number)) return;
   const source = run.reading?.sources.find((s) => s.number === number);
   const pin = citation.report ?? run.result?.report;
   const distinguishScope =
@@ -258,6 +258,12 @@ export function CitationLink({
     };
   }, [position]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  if (deletedSource(run, number))
+    return (
+      <span className="muted" title="Tài liệu nguồn đã bị xóa">
+        {children || "[" + number + "]"} · Đã xóa nguồn
+      </span>
+    );
   if (!info) return <>{children}</>;
   const { citation, name, path, pin } = info;
   return (

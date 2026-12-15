@@ -31,6 +31,7 @@ import {
   Settings2,
   X,
 } from "lucide-react";
+import { useAccount } from "./account";
 import { api, graphLink } from "@/lib/api";
 import {
   count,
@@ -129,18 +130,30 @@ function buildQuery(url: URLSearchParams) {
 export default function GraphExplorer() {
   const params = useSearchParams();
   const q = buildQuery(new URLSearchParams(params.toString()));
+  const { mode: account, reducedMotion, openLogin } = useAccount();
+  const requested = params.get("library");
+  const library =
+    account === "local"
+      ? ""
+      : account === "guest"
+        ? "public"
+        : requested === "personal" || requested === "public"
+          ? requested
+          : "all";
+  if (library) q.set("library", library);
   const key = q.toString(),
     session = params.get("session") || "",
     runId = params.get("run") || "";
   const { entry, previous, error, refresh } = useCloud(key, runId, session);
   const data = entry?.data,
     run = entry?.run;
-  const scene = entry?.data || previous?.data;
+  const scene = entry?.data || (!library ? previous?.data : undefined);
   const [mode, panel] = useState<"open" | "closed" | "list">("open");
   const [quality, qualitySet] = useState(-1);
-  const [motion, animate] = useState(
+  const [movement, animate] = useState(
     () => !matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
+  const motion = movement && !reducedMotion;
   const [spin, rotate] = useState(false);
   const [preparing, prepare] = useState("");
   const [notice, tell] = useState("");
@@ -249,6 +262,7 @@ export default function GraphExplorer() {
   }, [step, order.length]);
 
   function push(next: URLSearchParams, retain = false) {
+    if (library && !next.has("library")) next.set("library", library);
     if (session) next.set("session", session);
     if (runId) next.set("run", runId);
     window.history.pushState(null, "", "/graph?" + next);
@@ -359,6 +373,7 @@ export default function GraphExplorer() {
   }
   const [factPage, setFactPage] = useState(0);
   const groupSearch = pinParams(pin);
+  if (library) groupSearch.set("library", library);
   groupSearch.set("kind", "source_fact");
   groupSearch.set("cursor", String(factPage));
   for (const name of ["section", "page"])
@@ -390,6 +405,29 @@ export default function GraphExplorer() {
     >
       <div className="cg-top">
         <nav aria-label="Phạm vi đồ thị">
+          {library && (
+            <select
+              className="cg-library"
+              aria-label="Phạm vi tài liệu"
+              value={library}
+              onChange={(e) => {
+                if (account === "guest" && e.target.value === "personal")
+                  return openLogin();
+                push(
+                  new URLSearchParams({
+                    scope: "universe",
+                    library: e.target.value,
+                  }),
+                );
+              }}
+            >
+              {account === "user" && (
+                <option value="all">Tất cả tài liệu</option>
+              )}
+              <option value="public">Thư viện công khai</option>
+              <option value="personal">Tài liệu của tôi</option>
+            </select>
+          )}
           {model?.scope !== "universe" &&
             tool("Lên một cấp", <ArrowLeft />, back)}
           <button onClick={() => go("universe")}>
@@ -425,7 +463,7 @@ export default function GraphExplorer() {
             </>
           )}
         </nav>
-        <SearchBox select={choose} pin={pin} />
+        <SearchBox key={library} library={library} select={choose} pin={pin} />
         <div className="cg-top-tools">
           {tool(
             "Danh sách nút",
@@ -467,6 +505,7 @@ export default function GraphExplorer() {
               <input
                 type="checkbox"
                 checked={motion}
+                disabled={reducedMotion}
                 onChange={() => animate(!motion)}
               />
             </label>
@@ -526,7 +565,7 @@ export default function GraphExplorer() {
                 onFallback={onFallback}
                 quality={quality}
                 motion={motion}
-                spin={spin}
+                spin={spin && motion}
                 overlay={overlay}
                 command={command}
               />
@@ -555,7 +594,9 @@ export default function GraphExplorer() {
           )}
           {entry && !model?.nodes.length && (
             <div className="cg-error">
-              Không có dữ liệu trong vùng này.
+              {library === "personal" && model?.scope === "universe"
+                ? "Chưa có tài liệu cá nhân sẵn sàng."
+                : "Không có dữ liệu trong vùng này."}
               <button onClick={back}>Quay lại</button>
             </div>
           )}
@@ -566,11 +607,12 @@ export default function GraphExplorer() {
             {tool("Đặt lại góc nhìn", <RotateCcw />, action("reset"))}
             {selected && tool("Tập trung nút", <Crosshair />, action("focus"))}
             {selected && tool("Vừa cụm", <Focus />, action("cluster"))}
-            {tool(
-              motion ? "Dừng chuyển động" : "Bật chuyển động",
-              motion ? <Pause /> : <Play />,
-              () => animate(!motion),
-            )}
+            {!reducedMotion &&
+              tool(
+                motion ? "Dừng chuyển động" : "Bật chuyển động",
+                motion ? <Pause /> : <Play />,
+                () => animate(!motion),
+              )}
             {tool(
               full || fullPage ? "Thoát toàn màn hình" : "Toàn màn hình",
               <Maximize />,
@@ -746,7 +788,9 @@ export default function GraphExplorer() {
                           uploaded: "Đã tải lên",
                         } as Record<string, string>
                       )[p.status] || p.status}
-                      {p.attempt && p.status === "unindexed" ? (
+                      {(account === "local" || p.scope === "personal") &&
+                      p.attempt &&
+                      p.status === "unindexed" ? (
                         <button
                           disabled={!!preparing}
                           onClick={() => prepareReport(p.document, p.attempt!)}

@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect } from "react";
 import { Check, Copy, Network, Play, ListFilter } from "lucide-react";
 import type { Run, ReadingProof } from "@/lib/api";
+import { useAccount } from "./account";
 import { CitationLink } from "./citation-preview";
 import {
   amount,
@@ -134,7 +135,9 @@ export function Answer({
   ...links
 }: Links & { index: number; explore: (selection: Explore) => void }) {
   const { run } = links;
-  const [mode, setMode] = useState("standard");
+  const { detail: preference } = useAccount();
+  const [choice, setMode] = useState<string>();
+  const mode = choice ?? preference;
   const body = useRef<HTMLDivElement>(null);
   const reading = run.reading;
   const sections = reading?.sections || [];

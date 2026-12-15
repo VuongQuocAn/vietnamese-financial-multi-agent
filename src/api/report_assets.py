@@ -35,7 +35,7 @@ def report_assets(store, identifier, attempt):
                 "Phiên OCR chưa có bằng chứng sử dụng được. Xem trạng thái trích xuất."
             )
         data = read_result(store, identifier, attempt)
-    root = store.root / "eo" / identifier / attempt
+    root = store.root_for(identifier) / "eo" / identifier / attempt
     with _lock:
         if not root.exists():
             if data.get("config") == "verified-local-import":
@@ -247,7 +247,12 @@ class AttachedReports(DocumentResolver):
         self.metadata, self.names, self.index = {}, {}, {}
         self.resolvers, self.hybrids = {}, {}
         for report in reports:
-            root = storage / report["document"] / report["attempt"]
+            base = (
+                storage.root_for(report["document"]) / "eo"
+                if hasattr(storage, "root_for")
+                else storage
+            )
+            root = base / report["document"] / report["attempt"]
             resolver = resolver_at(root)
             alias = report["filing"]
             if alias in self.metadata or alias not in resolver.index:

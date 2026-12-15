@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useAccount } from "./account";
 import { FileUp, Plus, X } from "lucide-react";
 
 function ReportStack() {
@@ -50,6 +51,8 @@ function ReportStack() {
 }
 
 export function UploadDropzone() {
+  const { mode, openLogin, usage, openSettings, refreshAccount } = useAccount();
+  const full = usage && usage.documents >= usage.document_limit;
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const request = useRef<XMLHttpRequest | null>(null);
@@ -62,6 +65,8 @@ export function UploadDropzone() {
   useEffect(() => () => request.current?.abort(), []);
 
   function select(files: File[]) {
+    if (mode === "guest") return openLogin();
+    if (full) return openSettings("usage");
     if (request.current || !files.length) return;
     setProgress(null);
     if (files.length !== 1 || !/\.pdf$/i.test(files[0].name)) {
@@ -95,15 +100,22 @@ export function UploadDropzone() {
     }
     xhr.onerror = () => fail("Mất kết nối khi tải báo cáo. Vui lòng thử lại.");
     xhr.onload = () => {
+      if (xhr.status === 401)
+        window.dispatchEvent(new Event("ft:unauthorized"));
       if (xhr.status < 200 || xhr.status >= 300 || !xhr.response?.id) {
         fail(
-          xhr.response?.error?.message ?? "Tải tệp thất bại. Vui lòng thử lại.",
+          xhr.response?.error?.message ??
+            (typeof xhr.response?.detail === "string"
+              ? xhr.response.detail
+              : undefined) ??
+            "Tải tệp thất bại. Vui lòng thử lại.",
         );
         return;
       }
       request.current = null;
       setUploading(false);
       setFile(null);
+      if (mode === "user") void refreshAccount();
       const session = new URLSearchParams(location.search).get("session");
       router.push(
         `/documents/${xhr.response.id}${session ? "?session=" + encodeURIComponent(session) : ""}`,
@@ -135,17 +147,29 @@ export function UploadDropzone() {
         <h2 id="upload-title">
           {dragging
             ? "Thả tệp PDF tại đây"
-            : file
-              ? "Báo cáo đã chọn"
-              : "Thêm báo cáo tài chính"}
+            : mode === "guest"
+              ? "Lưu báo cáo riêng của bạn"
+              : full
+                ? "Đã đạt giới hạn lưu PDF"
+                : file
+                  ? "Báo cáo đã chọn"
+                  : "Thêm báo cáo tài chính"}
         </h2>
         <p id="upload-note" role="status">
-          {file ? (
+          {mode === "guest" ? (
+            "Đăng nhập để tải PDF và đặt câu hỏi. Bạn vẫn có thể xem tài liệu công khai bên dưới."
+          ) : full ? (
+            "Xóa bớt tài liệu cá nhân để thêm PDF mới. Bạn vẫn có thể mở tài liệu đã lưu."
+          ) : file ? (
             <>
               {file.name} · {(file.size / 1024 / 1024).toFixed(2)} MiB
               <br />
-              Trang cần OCR sẽ được gửi tới OpenAI và có thể phát sinh phí.
+              {mode === "user"
+                ? "Nhà cung cấp AI có thể xử lý các trang PDF cần OCR."
+                : "Trang cần OCR sẽ được gửi tới OpenAI và có thể phát sinh phí."}
             </>
+          ) : mode === "user" ? (
+            "Kéo thả PDF vào đây. Nhà cung cấp AI có thể xử lý các trang cần OCR."
           ) : (
             "Kéo thả một tệp PDF vào đây. FinTrace tự đọc từng trang và chuẩn bị dữ liệu hỏi đáp."
           )}
@@ -206,10 +230,17 @@ export function UploadDropzone() {
       ) : (
         <button
           className="button primary"
-          onClick={() => input.current?.click()}
+          onClick={() =>
+            mode === "guest"
+              ? openLogin()
+              : full
+                ? openSettings("usage")
+                : input.current?.click()
+          }
           aria-describedby="upload-note"
         >
-          <Plus size={18} aria-hidden="true" /> Chọn tệp PDF
+          <Plus size={18} aria-hidden="true" />{" "}
+          {full ? "Mức sử dụng" : "Chọn tệp PDF"}
         </button>
       )}
     </section>

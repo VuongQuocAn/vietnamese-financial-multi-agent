@@ -12,6 +12,7 @@ from copy import deepcopy
 from typing import Literal
 from uuid import uuid4
 
+from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ..core.luna import MODEL, PROMPT, REVIEW_PROMPT, VERSION, Luna, OcrError
@@ -142,7 +143,16 @@ def native_prediction(info):
 
 BUSY = {"queued", "processing", "indexing"}
 RETRYABLE = {"connect", "rate_limit", "truncated", "invalid_output", "quality"}
+MAX_TRIALS = 3
+CLOUD_ERRORS = {
+    "ai_disabled": "OCR có phí đang tắt. Bạn vẫn có thể dùng PDF có lớp văn bản.",
+    "ocr_limit": "Không đủ hạn mức OCR hoặc ngân sách cho tài liệu này, hoặc đang có tác vụ OCR.",
+    "usage_unavailable": "Chưa thể đồng bộ hạn mức hoặc dữ liệu. Hãy thử lại sau.",
+    "unknown_cost": "Chưa xác định được chi phí OCR. Hãy kiểm tra trước khi thử lại từng trang.",
+}
 STOP_CODES = {
+    "unknown_cost",
+    "usage_unavailable",
     "missing_key",
     "configuration",
     "budget",
@@ -215,7 +225,8 @@ class DocumentJobs:
         if not 1 <= self.workers <= 12:
             raise ValueError("DACNTT_OCR_CONCURRENCY must be 1..12")
         self.publish = publish
-        self.api = Luna(store.root)
+        self.personal = getattr(store, "personal", None)
+        self.api = Luna(store.root, cloud=self.personal is not None)
         self.wake = threading.Event()
         self.stop = threading.Event()
         self.pool = ThreadPoolExecutor(self.workers, thread_name_prefix="pdf-page")
@@ -229,6 +240,9 @@ class DocumentJobs:
                     for p in doc["pages"]:
                         if p.get("sending"):
                             p.update(state="uncertain", error="interrupted_request")
+                    if self.personal:
+                        self._state(doc, "paused")
+                        continue
                     if self._halt(doc):
                         continue
                     self._state(doc, "queued")
@@ -240,7 +254,7 @@ class DocumentJobs:
                     doc["state"] = "interrupted"
                     doc["job"].update(state="interrupted", error="application_interrupted")
                     store.save(doc)
-                elif doc.get("stage") == "uploaded":
+                elif doc.get("stage") == "uploaded" and not self.personal:
                     self.submit(identifier, doc["metadata_revision"], str(uuid4()))
         self.worker = threading.Thread(target=self._loop, name="document-coordinator", daemon=True)
         self.worker.start()
@@ -272,7 +286,11 @@ class DocumentJobs:
             state=doc["state"],
             updated_at=now(),
             revision=job["revision"] + 1,
-            error=dict(code=error, message="Chưa xử lý xong tài liệu.", retryable=True)
+            error=dict(
+                code=error,
+                message=CLOUD_ERRORS.get(error, "Chưa xử lý xong tài liệu."),
+                retryable=True,
+            )
             if error
             else None,
         )
@@ -326,6 +344,12 @@ class DocumentJobs:
             ]
             doc["latest_result"] = None
             self._state(doc, "queued", "inspection")
+            if self.personal:
+                try:
+                    self.personal.snapshot(identifier, metadata_only=True)
+                except HTTPException:
+                    self._state(doc, "failed", error="usage_unavailable")
+                    raise
             self.queue.append(identifier)
             self.wake.set()
             return job, 202
@@ -351,6 +375,10 @@ class DocumentJobs:
                     if identifier in self.queue:
                         self.queue.remove(identifier)
                     self._state(doc, "paused" if action == "pause" else "cancelled")
+                    if self.personal:
+                        self.personal.snapshot(identifier, metadata_only=True)
+            elif self.personal and stage == "uploaded" and action == "resume":
+                self.submit(identifier, doc["metadata_revision"], str(uuid4()))
             elif action == "reprocess":
                 if any(p.get("sending") for p in doc.get("pages", [])):
                     fail(409, "unknown_cost", "Xác nhận thử lại từng trang bị gián đoạn trước.")
@@ -392,12 +420,20 @@ class DocumentJobs:
             current_id = self.store.load(identifier)["job"]["id"]
             try:
                 self._run(identifier)
+                if self.personal:
+                    self.personal.snapshot(identifier)
             except Exception as exc:
                 with self.store.lock:
                     doc = self.store.load(identifier)
                     if doc["job"]["id"] == current_id:
                         self._state(
-                            doc, "failed", error=doc["job"]["phase"] + "_" + type(exc).__name__
+                            doc,
+                            "failed",
+                            error=(
+                                "usage_unavailable"
+                                if isinstance(exc, HTTPException)
+                                else doc["job"]["phase"] + "_" + type(exc).__name__
+                            ),
                         )
             finally:
                 with self.store.lock:
@@ -423,13 +459,31 @@ class DocumentJobs:
         def stopped():
             return self.control_flag.is_set() or self.stop.is_set()
 
+        request = None
+        deferred = []
+        paid_pages = 0
+
         def update(number, **fields):
+            nonlocal paid_pages
             with store.lock:
                 current = store.load(identifier)
                 if current["job"]["id"] != attempt:
                     raise OcrError("cancelled")
                 current["pages"][number - 1].update(fields)
                 self._state(current, current["stage"])
+                if self.personal and "request" in fields:
+                    try:
+                        if not self.personal.enabled:
+                            raise OcrError("ai_disabled")
+                        self.personal.snapshot(identifier, metadata_only=True)
+                    except OcrError:
+                        raise
+                    except Exception:
+                        raise OcrError("usage_unavailable") from None
+                elif request and fields.get("state") == "completed":
+                    paid_pages += 1
+                    if paid_pages % 5 == 0 and paid_pages < len(deferred):
+                        self.personal.snapshot(identifier)
 
         def page_work(row):
             n = row["pdf_page"]
@@ -443,12 +497,16 @@ class DocumentJobs:
                     update,
                     stopped,
                     blocked,
-                    job.get("recheck", False),
+                    job.get("recheck", False) and not self.personal,
+                    defer_vision=self.personal is not None and not request,
                 )
             except OcrError as exc:
+                if exc.code == "needs_vision":
+                    deferred.append(row)
+                    return None
                 if exc.code in STOP_CODES:
                     blocked.set()
-                if exc.code in ("timeout", "network"):
+                if exc.code in ("timeout", "network", "unknown_cost"):
                     update(n, state="uncertain", error=exc.code, sending=True)
                 elif exc.code != "cancelled":
                     update(n, state="failed", error=exc.code, sending=False)
@@ -463,28 +521,86 @@ class DocumentJobs:
             return None
 
         pages = {}
-        pending = iter(doc["pages"])
-        futures = {}
-        while True:
-            while len(futures) < self.workers and not stopped():
-                row = next(pending, None)
-                if row is None:
+
+        def process(rows):
+            pending = iter(rows)
+            futures = {}
+            while True:
+                while len(futures) < self.workers and not stopped():
+                    row = next(pending, None)
+                    if row is None:
+                        break
+                    futures[self.pool.submit(page_work, row)] = row["pdf_page"]
+                if not futures:
                     break
-                futures[self.pool.submit(page_work, row)] = row["pdf_page"]
-            if not futures:
-                break
-            for future in wait(futures, return_when=FIRST_COMPLETED).done:
-                n = futures.pop(future)
-                page = future.result()
-                if page:
-                    pages[n] = page
+                for future in wait(futures, return_when=FIRST_COMPLETED).done:
+                    n = futures.pop(future)
+                    try:
+                        page = future.result()
+                    except Exception:
+                        blocked.set()
+                        if futures:
+                            wait(futures)
+                        raise
+                    if page:
+                        pages[n] = page
+
+        def paid_pass():
+            nonlocal request
+            if not self.personal.enabled:
+                return "ai_disabled"
+            # Reserve every page still requiring vision, including native validation fallbacks.
+            request = f"ocr:{identifier}:{attempt}:{uuid4()}"
+            ledger = self.api.ledger
+            checkpoint = ledger.checkpoint()
+            data = self.personal.data
+            try:
+                reserved = data.reserve(
+                    request,
+                    "ocr",
+                    len(deferred),
+                    len(deferred) * MAX_TRIALS * Luna.MAX_COST,
+                    budget=self.personal.budget,
+                    ocr_limit=self.personal.ocr_limit,
+                    qa_limit=self.personal.qa_limit,
+                )
+            except HTTPException as exc:
+                return "ocr_limit" if exc.status_code == 429 else "usage_unavailable"
+            if not reserved:
+                return "usage_unavailable"
+            try:
+                with store.lock:
+                    current = store.load(identifier)
+                    current["job"]["usage_request"] = request
+                    store.save(current)
+                process(deferred)
+            finally:
+                units, cost, tokens, unknown = ledger.since(checkpoint)
+                status = "completed" if len(pages) == doc["page_count"] else "failed"
+                if unknown:
+                    status = "unknown"
+                elif stopped():
+                    status = "cancelled"
+                settled = data.settle(request, cost, status=status, tokens=tokens, units=units)
+            if not settled:
+                return "usage_unavailable"
+            return "unknown_cost" if unknown else None
+
+        process(doc["pages"])
+        error = paid_pass() if deferred and not stopped() else None
         with store.lock:
             doc = store.load(identifier)
             if self._halt(doc):
                 return
             ordered = [pages[i] for i in sorted(pages)]
-            if len(pages) != doc["page_count"]:
-                self._state(doc, "partial" if pages else "failed", error="incomplete_pages")
+            if error:
+                for row in doc["pages"]:
+                    if row["state"] == "extracting" and not row.get("sending"):
+                        row.update(state="failed", error=error)
+            if error or len(pages) != doc["page_count"]:
+                self._state(
+                    doc, "partial" if pages else "failed", error=error or "incomplete_pages"
+                )
                 return
             self._state(doc, "processing", "metadata")
             if not doc["metadata"]["accepted"]:
@@ -554,7 +670,20 @@ class DocumentJobs:
             return True
         return self.stop.is_set()
 
-    def _extract(self, path, cache, content, row, only, update, stopped, blocked, recheck=False):
+    def _extract(
+        self,
+        path,
+        cache,
+        content,
+        row,
+        only,
+        update,
+        stopped,
+        blocked,
+        recheck=False,
+        *,
+        defer_vision=False,
+    ):
         n = row["pdf_page"]
         key = digest([content, n, STRATEGY])
         file = safe_path(cache, str(n) + ".json")
@@ -601,12 +730,14 @@ class DocumentJobs:
         metrics = dict(inspection=round((time.perf_counter() - started) * 1000))
         update(n, state="extracting", method=method, reason=info["reason"])
         recovery = prior is not None
-        for trial in range(3):
+        for trial in range(MAX_TRIALS):
             if stopped():
                 raise OcrError("cancelled")
             try:
                 png = None
                 if method == "vision":
+                    if defer_vision:
+                        raise OcrError("needs_vision")
                     if blocked.is_set():
                         raise OcrError("provider_paused")
 
@@ -671,7 +802,7 @@ class DocumentJobs:
                 page["prediction"] = prediction.model_dump(exclude={"content"})
                 issue = review_reason(page)
                 if issue and prior is None:
-                    if trial < 2:
+                    if trial < MAX_TRIALS - 1:
                         prior = page
                         recovery = True
                         method = "vision"
@@ -707,7 +838,7 @@ class DocumentJobs:
                 return page
             except (OcrError, ValueError, ValidationError) as exc:
                 error = exc if isinstance(exc, OcrError) else OcrError("quality")
-                if error.code not in RETRYABLE or trial == 2 or error.delay > 120:
+                if error.code not in RETRYABLE or trial == MAX_TRIALS - 1 or error.delay > 120:
                     raise error from None
                 if error.code in ("quality", "truncated", "invalid_output"):
                     if recovery:

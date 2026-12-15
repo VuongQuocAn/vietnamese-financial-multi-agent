@@ -91,6 +91,7 @@ def create_app(
     max_pages=None,
     job_options=None,
     conversation_service=None,
+    personal=None,
 ):
     upload_limit = max_upload_bytes or int(os.environ.get("WEB_MAX_UPLOAD_BYTES", 50 * 1024 * 1024))
     page_limit = max_pages or int(os.environ.get("WEB_MAX_PAGES", 200))
@@ -118,6 +119,8 @@ def create_app(
     async def lifespan(app):
         store = DocumentStore(root, max_upload_bytes=upload_limit, max_pages=page_limit)
         with exclusive_writer(store):
+            if personal:
+                await run_in_threadpool(personal.restore_documents, store)
             if service is None:
                 jobs = DocumentJobs(
                     store,
@@ -236,7 +239,7 @@ def create_app(
                 temporary.unlink(missing_ok=True)
             try:
                 if created:
-                    jobs.submit(doc["id"], 0, str(uuid4()))
+                    await run_in_threadpool(jobs.submit, doc["id"], 0, str(uuid4()))
             except DocumentError as error:
                 if error.status != 429:
                     raise
@@ -252,11 +255,14 @@ def create_app(
 
     @app.get("/api/documents")
     def documents(
-        request: Request, offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)
+        request: Request,
+        library: Literal["all", "personal", "public"] = "all",
+        offset: int = Query(0, ge=0),
+        limit: int = Query(20, ge=1, le=100),
     ):
         store = request.app.state.store
         with store.lock:
-            docs = [store.load(identifier) for identifier in store.identifiers()]
+            docs = [store.load(identifier) for identifier in store.visible(library)]
         docs.sort(key=lambda doc: (doc["created_at"], doc["id"]), reverse=True)
         items = []
         for doc in docs[offset : offset + limit]:
@@ -281,6 +287,11 @@ def create_app(
                 item.update(
                     stage=doc["stage"], qa_ready=doc["qa_ready"], page_count=doc["page_count"]
                 )
+            item.update(
+                scope=store.scope(doc["id"]),
+                size_bytes=doc.get("size_bytes", 0),
+                display_name=doc.get("display_name") or doc["filename"],
+            )
             items.append(item)
         return dict(items=items, total=len(docs), offset=offset, limit=limit)
 
@@ -328,6 +339,8 @@ def create_app(
                 identifier, payload.metadata_revision, payload.confirmed, payload.values
             )
             jobs = request.app.state.jobs
+            if personal:
+                personal.snapshot(identifier, metadata_only=True)
             if payload.confirmed and isinstance(jobs, DocumentJobs):
                 jobs.submit(identifier, doc["metadata_revision"], str(uuid4()))
             return store.public(store.load(identifier))

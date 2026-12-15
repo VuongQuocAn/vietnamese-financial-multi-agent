@@ -20,6 +20,7 @@ from .report_assets import resolver_at
 
 
 class CloudQuery(BaseModel):
+    library: Literal["all", "personal", "public"] = "all"
     scope: Literal["universe", "company", "report", "evidence", "search"] = "universe"
     company: str | None = None
     kind: Literal["source_fact"] | None = None
@@ -254,7 +255,7 @@ class CloudIndex:
         self.db = sqlite3.connect("", check_same_thread=False)
         self.db.execute("CREATE TABLE hits(revision,id,kind,label,page,body)")
         self.db.execute("CREATE INDEX by_report ON hits(revision)")
-        self.manifest = documents.root.parent / "library-manifest.json"
+        self.manifest = (documents.public_store or documents).root.parent / "library-manifest.json"
 
     def close(self):
         self.worker.shutdown(wait=True, cancel_futures=True)
@@ -297,9 +298,12 @@ class CloudIndex:
         )
         if doc:
             summary.update(
-                filename=doc["filename"],
+                filename=doc.get("display_name") or doc["filename"],
                 processing_state=doc["_attempts"][attempt]["job"]["state"],
-                pdf=(self.documents.root / "documents" / doc["id"] / "original.pdf").is_file(),
+                pdf=self.documents.scope(doc["id"]) == "personal"
+                or (
+                    self.documents.root_for(doc["id"]) / "documents" / doc["id"] / "original.pdf"
+                ).is_file(),
             )
         files = [bundle / f for f in ("manifest.json", "graph.json", "canonical-facts.json")]
         revision = digest((summary, [stamp(f) if f.is_file() else None for f in files]))
@@ -312,7 +316,7 @@ class CloudIndex:
             "partial",
         }:
             raise HTTPException(409, "Phiên chưa có dữ liệu nguồn.")
-        root = safe_path(self.documents.root, "eo", doc["id"], attempt)
+        root = safe_path(self.documents.root_for(doc["id"]), "eo", doc["id"], attempt)
         if not (root / "corpus/catalog-index.json").is_file():
             raise HTTPException(409, "Phiên chưa có chỉ mục EF-EG.")
         resolver = resolver_at(root)
@@ -329,6 +333,11 @@ class CloudIndex:
         return self.describe(resolver, filing, doc, attempt, alias)
 
     def pinned(self, query):
+        if query.library not in (
+            "all",
+            self.documents.scope(str(query.document) if query.document else None),
+        ):
+            raise HTTPException(404, "Không có báo cáo trong thư viện này.")
         if not query.filing:
             raise HTTPException(422, "Cần chỉ định báo cáo.")
         report = (
@@ -385,7 +394,7 @@ class CloudIndex:
             resolver = self.demo.resolver
             reports = [self.describe(resolver, f) for f in resolver.metadata]
             pending = []
-            for identifier in self.documents.identifiers():
+            for identifier in self.documents.visible():
                 try:
                     doc = self.documents.load(identifier)
                 except DocumentError:
@@ -401,7 +410,8 @@ class CloudIndex:
                 pending.append(
                     dict(
                         document=identifier,
-                        label=doc["filename"],
+                        scope=self.documents.scope(identifier),
+                        label=doc.get("display_name") or doc["filename"],
                         status=status,
                         attempt=latest["attempt_id"] if latest and status == "unindexed" else None,
                     )
@@ -464,13 +474,17 @@ class CloudIndex:
             total = len(found)
         else:
             with self.lock:
+                condition = (
+                    "instr(body,?) AND revision IN (" + ",".join("?" for _ in by_revision) + ")"
+                )
                 total = self.db.execute(
-                    "SELECT count(*) FROM hits WHERE instr(body,?)", (term,)
+                    "SELECT count(*) FROM hits WHERE " + condition, (term, *by_revision)
                 ).fetchone()[0]
                 rows = self.db.execute(
-                    "SELECT revision,id,kind,label,page FROM hits WHERE instr(body,?)"
-                    " ORDER BY kind='source_fact' DESC,kind='table' DESC,revision,page,id LIMIT ? OFFSET ?",
-                    (term, remaining, offset),
+                    "SELECT revision,id,kind,label,page FROM hits WHERE "
+                    + condition
+                    + " ORDER BY kind='source_fact' DESC,kind='table' DESC,revision,page,id LIMIT ? OFFSET ?",
+                    (term, *by_revision, remaining, offset),
                 ).fetchall()
         for revision, uid, kind, label, page in rows:
             if revision not in by_revision:
@@ -530,6 +544,11 @@ class CloudIndex:
                 version=part.report.revision,
             )
         reports, pending = self.refresh()
+        if q.library != "all":
+            reports = [
+                r for r in reports if self.documents.scope(r["pin"].get("document")) == q.library
+            ]
+            pending = [r for r in pending if r["scope"] == q.library]
         if q.scope == "search":
             return dict(self.search(q, reports), version=digest((digest(reports), pending)))
         if q.scope == "company" and not q.company:

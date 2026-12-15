@@ -56,6 +56,26 @@ class DocumentStore:
         safe_path(self.root).mkdir(parents=True, exist_ok=True)
         safe_path(self.root, "documents").mkdir(exist_ok=True)
 
+    public_store = None
+    personal = None
+
+    def root_for(self, identifier):
+        if self.public_store and identifier in self.public_store.public_ids:
+            return self.public_store.root
+        return self.root
+
+    def scope(self, identifier):
+        if not self.personal or not identifier or identifier in self.public_store.public_ids:
+            return "public"
+        return "personal"
+
+    def visible(self, library="all"):
+        if self.public_store and library != "personal":
+            yield from self.public_store.public_ids
+        for key in self.identifiers():
+            if library in ("all", self.scope(key)):
+                yield key
+
     def directory(self, identifier):
         try:
             parsed = UUID(str(identifier))
@@ -63,12 +83,14 @@ class DocumentStore:
                 raise ValueError
         except ValueError:
             fail(404, "document_not_found", "Không tìm thấy tài liệu.")
-        return safe_path(self.root, "documents", str(parsed))
+        return safe_path(self.root_for(str(parsed)), "documents", str(parsed))
 
     def load(self, identifier):
         with self.lock:
             directory = self.directory(identifier)
-            path = safe_path(self.root, "documents", directory.name, "document.json")
+            path = safe_path(
+                self.root_for(directory.name), "documents", directory.name, "document.json"
+            )
             if not path.is_file():
                 fail(404, "document_not_found", "Không tìm thấy tài liệu.")
             doc = json.loads(path.read_text(encoding="utf-8"))
@@ -82,6 +104,8 @@ class DocumentStore:
 
     def save(self, document):
         with self.lock:
+            if self.public_store and document["id"] in self.public_store.public_ids:
+                fail(403, "public_document", "Báo cáo mẫu chỉ cho phép đọc.")
             document["updated_at"] = now()
             path = safe_path(self.root, "documents", document["id"], "document.json")
             # Windows can deny replace while an external reader briefly holds the file.
@@ -107,11 +131,16 @@ class DocumentStore:
                 continue
 
     def public(self, document):
-        return {key: value for key, value in document.items() if not key.startswith("_")}
+        return {key: value for key, value in document.items() if not key.startswith("_")} | {
+            "scope": self.scope(document["id"])
+        }
 
     def file(self, identifier):
-        self.load(identifier)
-        return safe_path(self.root, "documents", identifier, "original.pdf")
+        doc = self.load(identifier)
+        path = safe_path(self.root_for(identifier), "documents", identifier, "original.pdf")
+        if self.personal and self.scope(identifier) == "personal" and not path.is_file():
+            self.personal.restore_pdf(doc, path)
+        return path
 
     def ingest_or_reuse(self, temporary, filename):
         with self.lock, temporary.open("rb") as stream:
@@ -124,7 +153,16 @@ class DocumentStore:
             )
             if doc:
                 return doc, False
-            return self.ingest(temporary, filename), True
+            if self.personal and len(list(self.identifiers())) >= self.personal.document_limit:
+                fail(
+                    429,
+                    "document_limit",
+                    "Đã đủ số tài liệu cá nhân. Hãy xóa bớt trước khi tải lên.",
+                )
+            doc = self.ingest(temporary, filename)
+            if self.personal:
+                self.personal.upload(doc)
+            return doc, True
 
     def ingest(self, temporary, filename):
         """The temporary file has already passed streaming byte limits."""

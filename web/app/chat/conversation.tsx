@@ -1,3 +1,4 @@
+import { AnswerFeedback } from "./feedback";
 import { Network } from "lucide-react";
 import { stateLabel, type Run } from "@/lib/api";
 import { agents, snapshot } from "@/lib/agent-state";
@@ -96,6 +97,15 @@ export function Conversation({
                 explore={(value) => explore(r, value)}
               />
             )}
+            {!!r.deleted_documents?.length && (
+              <p className="source-removed">
+                Tài liệu nguồn đã bị xóa. Các trích dẫn từ tài liệu đó không còn
+                khả dụng.
+              </p>
+            )}
+            {chat.scope?.scope === "personal" &&
+              r.state === "done" &&
+              r.result && <AnswerFeedback run={r} />}
             <details className="run-detail">
               <summary>Chi tiết lượt {i + 1}</summary>
               {r.resolved && r.resolved !== r.question && (

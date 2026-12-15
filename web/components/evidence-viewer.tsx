@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { pdfHighlight, locationLabels, type PdfLocation } from "@/lib/evidence";
-import { graphLink, type Run } from "@/lib/api";
+import { deletedSource, graphLink, type Run } from "@/lib/api";
 import {
   CitationExcerpt,
   citationInfo,
@@ -123,8 +123,13 @@ export function EvidenceViewer({
               onChange={(e) => onOpen(Number(e.currentTarget.value))}
             >
               {sources.map((c, i) => (
-                <option key={i} value={i + 1}>
-                  [{i + 1}] {citationInfo(run, i + 1)?.name} · Tr. {c.page}
+                <option
+                  key={i}
+                  value={i + 1}
+                  disabled={deletedSource(run, i + 1)}
+                >
+                  [{i + 1}] {citationInfo(run, i + 1)?.name || "Nguồn đã xóa"} ·
+                  Tr. {c.page}
                 </option>
               ))}
             </select>

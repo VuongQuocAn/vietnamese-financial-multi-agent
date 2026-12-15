@@ -86,6 +86,7 @@ export type Cloud = Model & {
   snapshots?: number;
   pending_count?: number;
   pending?: {
+    scope?: "personal" | "public";
     label: string;
     status: string;
     document: string;

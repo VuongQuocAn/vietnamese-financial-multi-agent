@@ -123,7 +123,7 @@ export function DocumentExplorer({ documentId }: { documentId: string }) {
       } catch {
         if (!cancelled)
           setError(
-            "Không tải được thông tin tài liệu. Vui lòng kiểm tra tài liệu và kết nối backend.",
+            "Không thể mở tài liệu. Nguồn có thể đã bị xóa hoặc kết nối bị gián đoạn.",
           );
       }
     }
@@ -154,7 +154,7 @@ export function DocumentExplorer({ documentId }: { documentId: string }) {
         {params.get("session") && (
           <Link
             className="button"
-            href={`/?session=${params.get("session")}&run=${params.get("run")}`}
+            href={`/chat?session=${params.get("session")}&run=${params.get("run")}`}
           >
             Quay lại lượt hỏi
           </Link>
@@ -165,6 +165,7 @@ export function DocumentExplorer({ documentId }: { documentId: string }) {
             canAsk(doc)) && (
             <ReportActions
               id={documentId}
+              scope={doc.scope}
               attempt={attemptId}
               turn={
                 params.get("session") && params.get("run")

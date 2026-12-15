@@ -11,6 +11,8 @@ import "@fontsource/be-vietnam-pro/latin-600.css";
 import "@fontsource/be-vietnam-pro/latin-700.css";
 import "./globals.css";
 import "./agents.css";
+import { AccountProvider } from "@/components/account";
+import "@/components/account.css";
 
 export const metadata: Metadata = {
   title: brand + " · Trợ lý phân tích báo cáo tài chính",
@@ -18,7 +20,7 @@ export const metadata: Metadata = {
     "Hỏi về báo cáo tài chính tiếng Việt, xem phép tính và mở nguồn của từng kết luận.",
 };
 // Apply the palette before first paint, including on direct PDF links.
-const colorMode = `try{document.documentElement.dataset.theme=localStorage.getItem('ft-theme') || (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch{}`;
+const colorMode = `try{document.documentElement.dataset.theme=sessionStorage.getItem('ft-account:theme') || localStorage.getItem('ft-theme') || (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch{}`;
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="vi" suppressHydrationWarning>
@@ -26,8 +28,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: colorMode }} />
       </head>
       <body>
-        <Navigation />
-        {children}
+        <AccountProvider>
+          <Navigation />
+          {children}
+        </AccountProvider>
       </body>
     </html>
   );

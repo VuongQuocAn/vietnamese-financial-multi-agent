@@ -1,5 +1,6 @@
 "use client";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { AccountButton, useAccount } from "@/components/account";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   PanelLeftOpen,
   Menu,
@@ -18,7 +19,7 @@ import { Conversation } from "./conversation";
 import { Mark, ThemeButton } from "@/components/navigation";
 import dynamic from "next/dynamic";
 import type { Explore } from "@/components/answer";
-import type { Run } from "@/lib/api";
+import { deletedSource, type Run } from "@/lib/api";
 import { publicText } from "@/lib/reading";
 import "./reading.css";
 import "./evidence.css";
@@ -44,10 +45,15 @@ const examples = [Search, ChartNoAxesColumn, Calculator];
 
 export default function Chat() {
   const chat = useChat();
+  const { mode } = useAccount();
   const { selected, current, scope, runs, loading, events, sending } = chat;
   const mobile = useSyncExternalStore(subscribe, isCompact, () => false);
   const [collapsed, collapse] = useState(false);
   const nav = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (mobile && new URLSearchParams(location.search).has("history"))
+      nav.current?.showModal();
+  }, [mobile]);
   const [view, setView] = useState<{
     id: string;
     flow?: Explore;
@@ -63,6 +69,10 @@ export default function Chat() {
     setView({ id: run.id, flow });
   }
   function open(run: Run, n: number) {
+    if (deletedSource(run, n)) {
+      chat.setError("Tài liệu nguồn đã bị xóa và không còn khả dụng.");
+      return;
+    }
     if (!visible?.source) scroll.current = chat.pane.current?.scrollTop || 0;
     chat.selectRun(run);
     setView({
@@ -125,7 +135,7 @@ export default function Chat() {
               >
                 <SquarePen size={18} />
               </button>
-              <ThemeButton />
+              {mode === "local" ? <ThemeButton /> : <AccountButton />}
             </>
           )}
           {current && (
@@ -165,7 +175,7 @@ export default function Chat() {
           <Conversation chat={chat} explore={explore} open={open} />
         ) : null}
         <Composer chat={chat} />
-        {empty && !scope?.reports?.length && (
+        {empty && !chat.readOnly && !scope?.reports?.length && (
           <div className="suggestions">
             {prompts.map(([label, q], i) => {
               const Icon = examples[i];
@@ -188,8 +198,13 @@ export default function Chat() {
             })}
           </div>
         )}
-        <p className="disclaimer">
-          Hãy đối chiếu số liệu với báo cáo gốc trước khi sử dụng.
+        <p
+          className="disclaimer"
+          data-private={mode === "user" && !chat.readOnly}
+        >
+          {mode === "user" && !chat.readOnly
+            ? "Nhà cung cấp AI có thể xử lý PDF và câu hỏi của bạn. Hãy kiểm tra số liệu gốc."
+            : "Hãy đối chiếu số liệu với báo cáo gốc trước khi sử dụng."}
         </p>
       </main>
       {current && visible?.flow && (

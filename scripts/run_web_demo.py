@@ -2,6 +2,7 @@
 
 import argparse
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -16,6 +17,7 @@ def main():
     sys.modules[name] = package
     spec.loader.exec_module(package)
     from dotenv import load_dotenv
+
     load_dotenv(root / ".env", interpolate=False)
     import uvicorn
     from vietnamese_financial_multi_agent.web_demo import create_app
@@ -28,7 +30,9 @@ def main():
     parser.add_argument("--budget", default="0.05")
     args = parser.parse_args()
     app = create_app(root, args.storage, args.assets, args.budget)
-    uvicorn.run(app, host=args.host, port=args.port)
+    uvicorn.run(
+        app, host=args.host, port=args.port, access_log=os.getenv("FINTRACE_MODE") != "cloud"
+    )
 
 
 if __name__ == "__main__":

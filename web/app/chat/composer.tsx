@@ -8,6 +8,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useAccount } from "@/components/account";
 import { ChatModelPicker } from "@/components/chat-model-picker";
 import Attachment, { attachmentName } from "@/components/chat-attachment";
 import type { ChatState } from "./use-chat";
@@ -27,12 +28,16 @@ export function Composer({ chat }: { chat: ChatState }) {
     loading,
     busy,
     send,
+    canSend,
+    qaNotice,
+    fileLimit,
     error,
     setError,
     away,
     jump,
     uploading,
   } = chat;
+  const { mode, openLogin, openSettings } = useAccount();
   const input = useRef<HTMLInputElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -101,6 +106,18 @@ export function Composer({ chat }: { chat: ChatState }) {
             </button>
           </div>
         )}
+        {!chat.readOnly && (qaNotice || fileLimit) && (
+          <button
+            className="limit-notice"
+            onClick={() => openSettings("usage")}
+          >
+            {qaNotice}{" "}
+            {fileLimit
+              ? "Đã đạt giới hạn lưu PDF."
+              : "Bạn vẫn có thể đính kèm PDF khi để trống câu hỏi."}{" "}
+            Xem mức sử dụng
+          </button>
+        )}
         {!!scope?.reports?.length && (
           <details key={session} className="attached-reports">
             <summary>
@@ -117,6 +134,7 @@ export function Composer({ chat }: { chat: ChatState }) {
                   onStatus={onStatus}
                   number={i + 1}
                   removeDisabled={disabled}
+                  readOnly={chat.readOnly}
                   onRemove={() => removeReport(r.document)}
                 />
               ))}
@@ -124,125 +142,147 @@ export function Composer({ chat }: { chat: ChatState }) {
           </details>
         )}
       </div>
-      <form
-        onSubmit={send}
-        className={"composer" + (dragging ? " dropping" : "")}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!disabled) setDragging(true);
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-            setDragging(false);
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          attach(e.dataTransfer.files);
-        }}
-      >
-        {dragging && <span className="drop-hint">Thả PDF vào đây</span>}
-        <input
-          hidden
-          ref={input}
-          type="file"
-          multiple
-          accept="application/pdf,.pdf"
-          aria-label="Chọn báo cáo PDF"
-          onChange={(e) => {
-            attach(e.target.files);
-            e.target.value = "";
-          }}
-        />
-        {!!files.length && (
-          <div className="file-queue">
-            {files.map((f, i) => {
-              const label = attachmentName(
-                f.name,
-                (scope?.reports?.length ?? 0) + i + 1,
-              );
-              return (
-                <div key={i} className="pending-file">
-                  <FileText size={17} />
-                  <span>{label}</span>
-                  {uploading ? "Đang tải…" : null}
-                  <button
-                    type="button"
-                    disabled={sending}
-                    aria-label={"Bỏ " + label}
-                    onClick={() => setFiles(files.filter((_, n) => n !== i))}
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-              );
-            })}
+      {chat.readOnly ? (
+        <div className="sample-note">
+          <div>
+            <strong>
+              {scope ? "Hội thoại mẫu" : "Bạn đang ở chế độ khách"}
+            </strong>
+            <p>
+              {mode === "guest"
+                ? "Đăng nhập để đặt câu hỏi và lưu báo cáo riêng của bạn."
+                : "Tạo hội thoại riêng để đặt câu hỏi về các báo cáo công khai."}
+            </p>
           </div>
-        )}
-        {files.length > 0 && (
-          <p className="upload-cost-note">
-            Trang cần OCR sẽ được gửi tới OpenAI và có thể phát sinh phí.
-          </p>
-        )}
-        <textarea
-          ref={text}
-          id="question"
-          rows={1}
-          aria-label="Câu hỏi"
-          placeholder="Hỏi về báo cáo, chỉ tiêu hoặc phép tính…"
-          value={question}
-          disabled={sending || loading}
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing &&
-              e.nativeEvent.keyCode !== 229
-            ) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
-        />
-        <div className="composer-tools">
           <button
-            type="button"
-            className="icon-button"
-            aria-label="Đính kèm báo cáo PDF"
-            title="Đính kèm PDF"
-            disabled={disabled}
-            onClick={() => input.current?.click()}
+            className="primary"
+            disabled={sending || loading}
+            onClick={mode === "guest" ? openLogin : chat.newSession}
           >
-            <Paperclip size={19} />
-          </button>
-          <Link
-            className="chat-secondary library-btn"
-            aria-label="Chọn từ Tài liệu"
-            href={session ? "/documents?session=" + session : "/documents"}
-          >
-            <FolderOpen size={17} />
-            <span>Chọn tài liệu</span>
-          </Link>
-          <ChatModelPicker
-            value={model}
-            disabled={disabled}
-            onChange={chooseModel}
-          />
-          <button
-            className="send-btn"
-            type="submit"
-            aria-label={
-              files.length && !question.trim()
-                ? "Đính kèm tệp đã chọn"
-                : "Gửi câu hỏi"
-            }
-            disabled={disabled || (!question.trim() && !files.length)}
-          >
-            <ArrowUp size={21} strokeWidth={2.4} />
+            {mode === "guest" ? "Đăng nhập" : "Hội thoại mới"}
           </button>
         </div>
-      </form>
+      ) : (
+        <form
+          onSubmit={send}
+          className={"composer" + (dragging ? " dropping" : "")}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!disabled) setDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+              setDragging(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            attach(e.dataTransfer.files);
+          }}
+        >
+          {dragging && <span className="drop-hint">Thả PDF vào đây</span>}
+          <input
+            hidden
+            ref={input}
+            type="file"
+            multiple
+            accept="application/pdf,.pdf"
+            aria-label="Chọn báo cáo PDF"
+            onChange={(e) => {
+              attach(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          {!!files.length && (
+            <div className="file-queue">
+              {files.map((f, i) => {
+                const label = attachmentName(
+                  f.name,
+                  (scope?.reports?.length ?? 0) + i + 1,
+                );
+                return (
+                  <div key={i} className="pending-file">
+                    <FileText size={17} />
+                    <span>{label}</span>
+                    {uploading ? "Đang tải…" : null}
+                    <button
+                      type="button"
+                      disabled={sending}
+                      aria-label={"Bỏ " + label}
+                      onClick={() => setFiles(files.filter((_, n) => n !== i))}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {files.length > 0 && (
+            <p className="upload-cost-note">
+              Trang cần OCR sẽ được gửi tới OpenAI và có thể phát sinh phí.
+            </p>
+          )}
+          <textarea
+            ref={text}
+            id="question"
+            rows={1}
+            aria-label="Câu hỏi"
+            placeholder="Hỏi về báo cáo, chỉ tiêu hoặc phép tính…"
+            value={question}
+            disabled={sending || loading}
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                e.nativeEvent.keyCode !== 229
+              ) {
+                e.preventDefault();
+                if (canSend) e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <div className="composer-tools">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Đính kèm báo cáo PDF"
+              title="Đính kèm PDF"
+              disabled={disabled}
+              onClick={() => input.current?.click()}
+            >
+              <Paperclip size={19} />
+            </button>
+            <Link
+              className="chat-secondary library-btn"
+              aria-label="Chọn từ Tài liệu"
+              href={session ? "/documents?session=" + session : "/documents"}
+            >
+              <FolderOpen size={17} />
+              <span>Chọn tài liệu</span>
+            </Link>
+            <ChatModelPicker
+              value={model}
+              disabled={disabled}
+              onChange={chooseModel}
+            />
+            <button
+              className="send-btn"
+              type="submit"
+              aria-label={
+                files.length && !question.trim()
+                  ? "Đính kèm tệp đã chọn"
+                  : "Gửi câu hỏi"
+              }
+              disabled={!canSend}
+            >
+              <ArrowUp size={21} strokeWidth={2.4} />
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }
