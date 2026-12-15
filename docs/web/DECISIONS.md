@@ -52,3 +52,10 @@ Chọn 4 worker mặc định, giới hạn từ 1 đến 12. Giữ kết quả 
 ## 13/12/2026 · WEB-04A
 
 Gắn nguồn trực tiếp trước Verifier. Cần duy nhất một tọa độ từ nhãn và kỳ đã nêu, trong đúng báo cáo và dữ liệu đã cấp, rồi mới đối chiếu số, dấu, đơn vị và hệ số. Giữ nguyên lịch sử, proof Calculator, runner và model. Không mở rộng sang thiết kế tài khoản hoặc triển khai công khai. Xem [kết quả](WEB-04A.md).
+
+## 15/12/2026 · WEB-05A
+
+- Dùng Supabase Free cho Auth, PostgreSQL và Storage riêng tư. Truy cập quản lý qua plugin, runtime chỉ dùng quyền người dùng. Giữ Docker local hoạt động độc lập. Chưa triển khai schema hoặc giao diện mới.
+- Ưu tiên Google và Guest cho WEB-05B. [SMTP mặc định](https://supabase.com/docs/guides/auth/auth-smtp) chỉ gửi cho thành viên nhóm với hạn mức hiện tại hai thư/giờ. Hoãn email công khai đến khi có kênh gửi phù hợp.
+- Google Cloud chỉ phục vụ OAuth. Dùng Chrome cá nhân và gcloud tách cấu hình, giữ billing tắt. Không cần Drive hoặc Gmail. Không ghi credential vào tài liệu hay source.
+- [Spaces](https://huggingface.co/docs/hub/spaces-overview) yêu cầu gói trả phí để tạo Docker Space CPU Basic mới. WEB-06 phải đánh giá lại điều kiện tài khoản hoặc chọn nơi chạy backend miễn phí khác. Chưa deploy. Xem [checkpoint](WEB-05A.md).

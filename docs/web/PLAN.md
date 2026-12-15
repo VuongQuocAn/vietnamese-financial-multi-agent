@@ -8,7 +8,7 @@ Bản bàn giao ngày 13/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 
 **GITHUB-SYNC-02 · FinTrace trên main** tập hợp bốn Goal đã hoàn tất. Đọc [hướng dẫn chạy](../../README.md), [quyết định](DECISIONS.md), [checkpoint WEB-03](WEB-03.md) và [kiểm kê skill](skills-manifest.json). Khi tiếp quản, so SHA của `origin/main` với lần chạy [CI trên main](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/actions/workflows/ci.yml?query=branch%3Amain). Trạng thái CI gắn với từng commit.
 
-**Đã hoàn thành [WEB-04A](WEB-04A.md)** sau [WEB-04](WEB-04.md). Mục tiêu là đồ án tốt nghiệp và portfolio cá nhân để nhà tuyển dụng và giảng viên trải nghiệm FinTrace. Giữ quy mô demo, không mở rộng thành SaaS thương mại.
+**Đã hoàn thành [WEB-05A](WEB-05A.md)** sau [WEB-04A](WEB-04A.md) và đợt quản lý [dung lượng](STORAGE.md). WEB-05B chưa bắt đầu. Mục tiêu là đồ án tốt nghiệp và portfolio cá nhân để nhà tuyển dụng và giảng viên trải nghiệm FinTrace. Giữ quy mô demo, không mở rộng thành SaaS thương mại.
 
 | ID | Phạm vi | Trạng thái | Phụ thuộc |
 |---|---|---|---|
@@ -19,8 +19,9 @@ Bản bàn giao ngày 13/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 | GITHUB-SYNC-02 | Tích hợp FinTrace vào main, README, ảnh demo và CI | DONE | WEB-00 đến WEB-03 |
 | WEB-04 | Trích xuất PDF và OCR Luna song song | DONE | GITHUB-SYNC-02 |
 | WEB-04A | Sửa độ chính xác của trích dẫn | DONE | WEB-04 |
-| WEB-05 | Account & Personal Workspace | TODO | WEB-04A |
-| WEB-06 | Free Public Demo Deployment | TODO | WEB-05 |
+| [WEB-05A](WEB-05A.md) | Chuẩn bị dịch vụ cloud | DONE | WEB-04A và storage |
+| WEB-05B | Account & Personal Workspace | TODO | WEB-05A |
+| WEB-06 | Free Public Demo Deployment | TODO | WEB-05B |
 
 Lịch trên là kế hoạch. Chỉ thực thi Goal đang được giao. Tài liệu này không cấp quyền chi tiền, push, merge hoặc mở dịch vụ ra Internet.
 
@@ -89,13 +90,17 @@ Kiểm kê, chọn và kiểm thử skill, khôi phục ngữ cảnh độc lậ
 
 Đối chiếu chỉ tiêu, kỳ, đơn vị và giá trị với đúng nguồn đã cấp trước khi xác minh. Bảo toàn từng ý, proof và hai phiên upload. Xem [checkpoint](WEB-04A.md).
 
-### WEB-05 · Account & Personal Workspace
+### WEB-05A · Chuẩn bị dịch vụ cloud
+
+Đã xác minh Supabase Free, Google OAuth và phiên đăng nhập thực. Đã kiểm quyền Hugging Face, chưa thử ghi. Giữ Docker local độc lập. Xem [checkpoint](WEB-05A.md).
+
+### WEB-05B · Account & Personal Workspace
 
 Tài khoản và không gian làm việc cá nhân. Tách hội thoại, PDF, lịch sử và dữ liệu từng người. Thiết kế chế độ khách phù hợp với buổi demo. Chưa triển khai.
 
 ### WEB-06 · Free Public Demo Deployment
 
-Đánh giá giới hạn tài nguyên và chi phí của phương án demo công khai miễn phí. Kiểm tra quyền truy cập dữ liệu, giới hạn sử dụng, khởi động và phục hồi. Chỉ công khai khi Owner cho phép. Chưa triển khai.
+Đánh giá lại hosting miễn phí vì tài khoản hiện tại chưa đủ điều kiện tạo Docker Space CPU Basic mới. Xác minh lại chi phí và hạn mức trước khi lựa chọn. Kiểm tra quyền truy cập dữ liệu, giới hạn sử dụng, khởi động và phục hồi. Chỉ công khai khi Owner cho phép. Chưa triển khai.
 
 ## 5. Bàn giao cuối mỗi Goal
 
