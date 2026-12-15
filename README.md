@@ -10,6 +10,10 @@ FinTrace giúp người đọc lần theo một con số từ câu trả lời �
 
 [Chạy thử](#chạy-thử-bằng-docker) · [Khám phá bản mẫu](#khám-phá-bản-mẫu) · [Kiến trúc](#kiến-trúc) · [Dữ liệu](#dữ-liệu-và-giới-hạn) · [Tài liệu kỹ thuật](docs/README.md)
 
+## Chế độ sử dụng
+
+Docker mặc định chạy **Local** cho một người, lưu lịch sử và tài liệu trên máy. **Cloud** dùng Google qua Supabase, cho phép khách xem lại ví dụ và người đã đăng nhập quản lý hội thoại, PDF riêng, cài đặt và đánh giá. Tác vụ AI trả phí trên Cloud mặc định tắt. Xem [cấu hình và giới hạn](docs/web/WEB-05B.md). Chỉ chạy trên máy tin cậy trong giai đoạn này.
+
 ## Chạy thử bằng Docker
 
 Cần Git, Docker với Linux containers, Docker Compose từ 2.24 và Internet cho lần đầu. Trên Windows, mở Docker Desktop trước. Mỗi bản cài chạy cục bộ cho một người dùng.

@@ -59,3 +59,9 @@ Gắn nguồn trực tiếp trước Verifier. Cần duy nhất một tọa đ�
 - Ưu tiên Google và Guest cho WEB-05B. [SMTP mặc định](https://supabase.com/docs/guides/auth/auth-smtp) chỉ gửi cho thành viên nhóm với hạn mức hiện tại hai thư/giờ. Hoãn email công khai đến khi có kênh gửi phù hợp.
 - Google Cloud chỉ phục vụ OAuth. Dùng Chrome cá nhân và gcloud tách cấu hình, giữ billing tắt. Không cần Drive hoặc Gmail. Không ghi credential vào tài liệu hay source.
 - [Spaces](https://huggingface.co/docs/hub/spaces-overview) yêu cầu gói trả phí để tạo Docker Space CPU Basic mới. WEB-06 phải đánh giá lại điều kiện tài khoản hoặc chọn nơi chạy backend miễn phí khác. Chưa deploy. Xem [checkpoint](WEB-05A.md).
+
+## 15/12/2026 · WEB-05B
+
+- Giữ Local làm mặc định. Cloud yêu cầu cấu hình riêng ở Next và FastAPI, không được dùng chung kho Local. Guest xem mẫu. Tài khoản Google xác thực qua [Supabase Auth](https://supabase.com/docs/guides/auth/social-login/auth-google). Giữ email công khai ngoài giao diện trong khi chưa có SMTP.
+- Điều chỉnh lựa chọn WEB-05A về quyền runtime. FastAPI dùng Auth getUser với khóa công khai và JWT của người dùng. Sau xác minh, adapter phía server dùng quyền ghi cho dữ liệu cá nhân và worker, gắn owner cố định vào truy vấn và đường dẫn. PostgreSQL và Storage chỉ cho người dùng đọc dữ liệu của chính mình. [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) không thay thế kiểm tra ở API có đặc quyền.
+- Mỗi project chạy một backend. Supabase lưu dữ liệu bền vững. SQLite và chỉ mục trong workspace tạm được phục hồi theo chủ sở hữu. Tách khóa giữ chỗ QA và OCR, ngân sách tháng chung, AI mặc định tắt. Giữ nguyên thuật toán nghiên cứu và dữ liệu demo công khai. Xem [WEB-05B](WEB-05B.md).

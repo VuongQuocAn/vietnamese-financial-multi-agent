@@ -197,3 +197,9 @@ bằng chứng hệ thống đạt chất lượng tài chính.
   có ZIP chưa bao phủ chúng.
 - Khi checkpoint và bàn giao, kiểm tra dung lượng còn lại, ghi kích thước artifact
   cuối và những tệp tạm chưa dọn cùng lý do. Xem [hướng dẫn](docs/web/STORAGE.md).
+
+## FinTrace từ WEB-05B
+
+- Local và Docker mặc định độc lập Supabase. Cloud dùng thư viện mẫu riêng và đúng một backend cho project. Xem `docs/web/WEB-05B.md`.
+- Kiểm tra phiên bản migration trên project trước khi áp dụng. Không phát lại migration đã có. Dữ liệu riêng, SSE, tìm kiếm, PDF, snapshot và usage phải theo danh tính được Auth xác minh.
+- Chỉ backend giữ secret. Thử Google bằng Chrome cá nhân của Owner. Dùng danh tính thử nghiệm riêng để kiểm RLS, không mượn dữ liệu tài khoản thật. Hạn mức chạy AI theo từng Goal.
