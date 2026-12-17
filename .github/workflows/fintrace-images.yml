@@ -51,7 +51,7 @@ jobs:
           docker build --target cloud -t fintrace-api:test .
           docker build --build-arg NEXT_PUBLIC_FINTRACE_MODE=cloud \
             --build-arg NEXT_PUBLIC_SUPABASE_URL --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY \
-            --build-arg BACKEND_URL=http://fintrace-api --build-arg WEB_MAX_UPLOAD_BYTES=20971520 \
+            --build-arg BACKEND_URL=http://fintrace-api-my --build-arg WEB_MAX_UPLOAD_BYTES=20971520 \
             -t fintrace-web:test web
       - name: Check image contents, non-root processes and offline Guest
         run: |
