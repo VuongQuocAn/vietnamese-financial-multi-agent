@@ -209,7 +209,8 @@ def test_crash_during_pause_and_interrupted_index(tmp_path, monkeypatch):
         jobs.close()
 
 
-def test_form_conflict_after_truncated_page_rotates_once(tmp_path, monkeypatch):
+@pytest.mark.parametrize("uncertain", [False, True])
+def test_prose_recovery_rotates_once(tmp_path, monkeypatch, uncertain):
     store = DocumentStore(tmp_path / "state")
     doc, _ = upload(tmp_path, store, 1)
     renders = []
@@ -222,7 +223,7 @@ def test_form_conflict_after_truncated_page_rotates_once(tmp_path, monkeypatch):
         return b"scan"
 
     def read(self, key, page, image, *args, **kwargs):
-        if len(renders) == 1:
+        if len(renders) == 1 and not uncertain:
             raise OcrError("truncated")
         return dict(
             company_name=None,
@@ -239,7 +240,7 @@ def test_form_conflict_after_truncated_page_rotates_once(tmp_path, monkeypatch):
                         text="Mẫu số B09 - DN",
                         rows=[],
                         columns=[],
-                        uncertain=False,
+                        uncertain=uncertain and len(renders) < 3,
                     )
                 ],
             ),

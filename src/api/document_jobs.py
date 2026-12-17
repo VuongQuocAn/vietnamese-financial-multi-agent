@@ -791,6 +791,7 @@ class DocumentJobs:
         method = info["route"]
         metrics = dict(inspection=round((time.perf_counter() - started) * 1000))
         update(n, state="extracting", method=method, reason=info["reason"])
+        reverse_prose = False
         recovery = prior is not None
         for trial in range(MAX_TRIALS):
             if stopped():
@@ -804,12 +805,14 @@ class DocumentJobs:
                         raise OcrError("provider_paused")
 
                     dpi = 200 if recovery else 150
-                    if recovery and prior and prior["geometry"].get("dpi", 0) >= dpi:
+                    if reverse_prose or (
+                        recovery and prior and prior["geometry"].get("dpi", 0) >= dpi
+                    ):
                         dpi = 250
                     t = time.perf_counter()
                     if recovery:
                         info = dict(inspect_page(path, n, dpi), route="vision")
-                    rotate = bool(
+                    rotate = reverse_prose or bool(
                         prior
                         and review_reason(prior) == "form_conflict"
                         and not numeric_grid(prior)
@@ -904,7 +907,17 @@ class DocumentJobs:
                     raise error from None
                 if error.code in ("quality", "truncated", "invalid_output"):
                     if recovery:
-                        raise error from None
+                        # An uncertain prose block fails before review_reason can inspect the form.
+                        # Use the final bounded attempt only for an unrecognised, table-free scan.
+                        if (
+                            method != "vision"
+                            or str(exc) != "uncertain_block"
+                            or rotate
+                            or prediction.statement_type is not None
+                            or any(b.kind == "table" for b in prediction.content.blocks)
+                        ):
+                            raise error from None
+                        reverse_prose = True
                     recovery = True
                     method = "vision"
                 update(n, state="retry", error=error.code, sending=False)
