@@ -62,7 +62,7 @@ var apiEnv = concat([
 ], paid ? [{ name: 'OPENAI_API_KEY', secretRef: 'openai' }] : [])
 
 var webEnv = [
-  { name: 'BACKEND_URL', value: 'https://fintrace-api.${environment.properties.defaultDomain}' }
+  { name: 'BACKEND_URL', value: 'http://fintrace-api' }
   { name: 'FINTRACE_SITE_URL', value: site }
   { name: 'NEXT_PUBLIC_FINTRACE_MODE', value: 'cloud' }
   { name: 'NEXT_PUBLIC_SUPABASE_URL', value: supabaseUrl }
@@ -80,7 +80,7 @@ resource app 'Microsoft.App/containerApps@2026-01-01' = [for (item, i) in apps: 
       activeRevisionsMode: 'Single'
       ingress: {
         external: false
-        allowInsecure: false
+        allowInsecure: i == 0
         targetPort: item.port
         transport: 'auto'
       }
@@ -98,6 +98,7 @@ resource app 'Microsoft.App/containerApps@2026-01-01' = [for (item, i) in apps: 
          i == 0 ? [{ name: 'openai', value: paid ? aiKey : 'disabled' }] : [])
     }
     template: {
+      terminationGracePeriodSeconds: 60
       containers: [
         {
           name: item.name

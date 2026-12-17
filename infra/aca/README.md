@@ -4,7 +4,7 @@ WEB-06B chỉ chuẩn bị source và kiểm tra đọc. Các lệnh dùng `Appl
 
 ## Hệ thống và giới hạn
 
-`Deploy.ps1` kiểm tra đúng subscription và gọi một cấu hình [Bicep](main.bicep) theo nhóm tài nguyên với [tham số đọc từ môi trường](production.bicepparam). Bicep chỉ khai báo môi trường `fintrace-env` Consumption và hai app trong `fintrace-production`. Không dùng ACR, Log Analytics, IP riêng trả phí hay cấp quyền ARM cho ứng dụng. Đích log là `none`. Khi gỡ lỗi hãy xem trạng thái revision, sự kiện nền tảng và log trực tiếp đã loại dữ liệu nhạy cảm.
+`Deploy.ps1` kiểm tra đúng subscription và gọi một cấu hình [Bicep](main.bicep) theo nhóm tài nguyên với [tham số đọc từ môi trường](production.bicepparam). Bicep chỉ khai báo môi trường `fintrace-env` Consumption và hai app trong `fintrace-production`. Không dùng ACR, Log Analytics, IP riêng trả phí hay cấp quyền ARM cho ứng dụng. Không khai báo đích log. Khi gỡ lỗi hãy xem trạng thái revision, sự kiện nền tảng và log trực tiếp đã loại dữ liệu nhạy cảm.
 
 | Profile | Next.js | FastAPI | Min / max mỗi app | Tác vụ dài | AI |
 |---|---|---|---|---|---|
@@ -34,7 +34,7 @@ Preflight chỉ đọc. Kiểm tra trạng thái tài khoản, provider, vùng, 
 
 ### Tạo lần đầu sau khi xác nhận subscription
 
-Chỉ tạo nếu chưa có. Kiểm tra tài nguyên cùng tên và quyền sở hữu trước khi chạy. Bicep bỏ trống cấu hình log để không tạo workspace. Kiểm tra profile và quota trước khi Apply. Nếu API trả danh sách trống, chưa thể kết luận hạn mức. Dùng deployment cô lập tối thiểu để xác minh khả năng cấp phát.
+Chỉ tạo nếu chưa có. Chọn rõ WorkloadProfiles chỉ có Consumption. Express thiếu phân giải tên ngắn. Không chuyển sang Express nếu chưa xác minh lại đường dẫn nội bộ. Kiểm tra tài nguyên cùng tên và quyền sở hữu trước khi chạy. Bicep bỏ trống cấu hình log để không tạo workspace. Kiểm tra profile và quota trước khi Apply. Nếu API trả danh sách trống, chưa thể kết luận hạn mức. Dùng deployment cô lập tối thiểu để xác minh khả năng cấp phát.
 
 ```powershell
 az group create --name fintrace-production --location eastasia --tags application=fintrace

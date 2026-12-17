@@ -3,11 +3,12 @@ targetScope = 'resourceGroup'
 var location = resourceGroup().location
 var tags = { application: 'fintrace' }
 
-resource environment 'Microsoft.App/managedEnvironments@2026-01-01' = {
+resource environment 'Microsoft.App/managedEnvironments@2026-07-01' = {
   name: 'fintrace-env'
   location: location
   tags: tags
   properties: {
+    environmentMode: 'WorkloadProfiles'
     workloadProfiles: [
       {
         name: 'Consumption'

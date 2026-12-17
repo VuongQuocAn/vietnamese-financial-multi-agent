@@ -68,24 +68,16 @@ function Assert-Release {
         $p = $app.properties
         if ($app.tags.application -ne 'fintrace' -or $app.tags.profile -ne $Profile -or
             $p.provisioningState -ne 'Succeeded' -or !$p.latestRevisionName -or
-            ($p.latestReadyRevisionName -and $p.latestRevisionName -ne $p.latestReadyRevisionName) -or
+            $p.latestRevisionName -ne $p.latestReadyRevisionName -or
             $p.configuration.activeRevisionsMode -ne 'Single' -or $p.template.scale.maxReplicas -ne 1 -or
             $p.template.scale.minReplicas -ne [int]($Profile -eq 'DemoDay')) {
             throw 'Release is not ready or profile differs. Inspect revisions. Keep ingress isolated.'
         }
-        # Express exposes --latest without latestReadyRevisionName.
-        $revisions = Read-Arm "$provider/containerApps/$($app.name)/revisions"
-        $live = @($revisions.value | Where-Object { $_.properties.active })
-        if ($live.Count -ne 1 -or $live[0].name -ne $p.latestRevisionName -or
-            $live[0].properties.provisioningState -ne 'Provisioned' -or
-            ($live[0].properties.healthState -ne 'Healthy' -and $live[0].properties.runningState -ne 'ScaledToZero')) {
-            throw 'Check active revision and health before opening ingress.'
-        }
     }
-    $upstream = $web.properties.template.containers[0].env | Where-Object name -eq 'BACKEND_URL'
-    if ($upstream.value -ne "https://$($api.properties.configuration.ingress.fqdn)" -or
-        $api.properties.configuration.ingress.allowInsecure -eq $true) {
-        throw 'Expected the internal HTTPS API origin.'
+    $revisions = Read-Arm "$provider/containerApps/fintrace-api/revisions"
+    $writers = @($revisions.value | Where-Object { $_.properties.active })
+    if ($writers.Count -ne 1 -or $writers[0].name -ne $api.properties.latestReadyRevisionName) {
+        throw 'Wait for the old backend revision to deactivate. Do not reopen ingress.'
     }
     $ai = $api.properties.template.containers[0].env | Where-Object name -eq 'FINTRACE_AI_ENABLED'
     $jobs = $api.properties.template.containers[0].env | Where-Object name -eq 'FINTRACE_JOBS_ENABLED'
@@ -176,6 +168,12 @@ if ($Action -eq 'Apply') {
         $env:SUPABASE_PUBLISHABLE_KEY -ceq $env:FINTRACE_SUPABASE_SECRET_KEY) { throw 'Invalid public key.' }
     if ($EnableAi -and !$env:OPENAI_API_KEY) { throw 'Missing OpenAI key.' }
     if ($items.name -notcontains 'fintrace-env') { throw 'Provision environment.bicep and verify Consumption cores first.' }
+    $envInfo = Invoke-CheckedAz @('rest','--method','get','--url',"$provider/managedEnvironments/fintrace-env?api-version=2026-07-01",'--subscription',$sub)
+    if ($envInfo.properties.environmentMode -ne 'WorkloadProfiles' -or
+        $envInfo.properties.workloadProfiles.Count -ne 1 -or
+        $envInfo.properties.workloadProfiles[0].workloadProfileType -ne 'Consumption') {
+        throw 'Expected WorkloadProfiles with Consumption only. Verify internal service discovery.'
+    }
     $env:FINTRACE_PROFILE = $Profile
     $env:FINTRACE_ENABLE_AI = ([bool]$EnableAi).ToString().ToLowerInvariant()
     $env:FINTRACE_AI_KEY = if ($EnableAi) { $env:OPENAI_API_KEY } else { 'disabled' }
