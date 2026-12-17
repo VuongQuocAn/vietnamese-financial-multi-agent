@@ -91,7 +91,7 @@ jobs:
           visibility() {
             status=$(curl -sS --max-time 20 -o "$RUNNER_TEMP/visibility.json" -w '%{http_code}' \
               -H "Authorization: Bearer $GH_TOKEN" \
-              "$GITHUB_API_URL/$namespace/$GITHUB_REPOSITORY_OWNER/packages/container/fintrace-$1")
+              "$GITHUB_API_URL/$namespace/$GITHUB_REPOSITORY_OWNER/packages/container/fintrace-aca-$1")
             case "$status" in
               200) jq -er '.visibility' "$RUNNER_TEMP/visibility.json" ;;
               404) echo missing ;;
@@ -99,11 +99,11 @@ jobs:
             esac
           }
           for part in api web; do
-            repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-$part"
+            repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-aca-$part"
             state=$(visibility "$part")
             if [[ "$state" == missing ]]; then
               # Empty build context, no source, credentials or assets.
-              printf 'FROM scratch\nLABEL org.opencontainers.image.source="https://github.com/%s"\n' "$GITHUB_REPOSITORY" |
+              printf 'FROM scratch\nLABEL org.opencontainers.image.title="Visibility check"\n' |
                 docker build -t "$repo:visibility-check" -
               docker push "$repo:visibility-check"
               for i in {1..10}; do
@@ -112,11 +112,15 @@ jobs:
                 sleep 4
               done
             fi
+            echo "$part visibility: $state"
             [[ "$state" == private ]] || { echo "::error::Private visibility not verified for $part"; exit 1; }
+            status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
+              "https://ghcr.io/token?service=ghcr.io&scope=repository:${GITHUB_REPOSITORY_OWNER,,}/fintrace-aca-$part:pull")
+            [[ "$status" == 401 || "$status" == 403 ]] || { echo "::error::Anonymous pull not ruled out"; exit 1; }
             echo "$part private before publication"
           done
           for part in api web; do
-            repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-$part"
+            repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-aca-$part"
             docker tag "fintrace-$part:test" "$repo:$GITHUB_SHA"
             docker push "$repo:$GITHUB_SHA"
             [[ "$(visibility "$part")" == private ]]
@@ -136,5 +140,5 @@ jobs:
           echo "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_PULL_USER" --password-stdin
           trap 'docker logout ghcr.io >/dev/null' EXIT
           for part in api web; do
-            docker buildx imagetools inspect "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-$part:$GITHUB_SHA" >/dev/null
+            docker buildx imagetools inspect "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-aca-$part:$GITHUB_SHA" >/dev/null
           done

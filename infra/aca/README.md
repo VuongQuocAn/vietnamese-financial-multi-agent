@@ -54,8 +54,8 @@ az containerapp env list-usages -n fintrace-env -g fintrace-production
 Trong PowerShell đặt biến trong phiên cô lập trước khi Apply. Hai digest phải đến từ bản build đã xác minh, cùng SHA và đúng repo của Owner.
 
 ```powershell
-$env:FINTRACE_API_IMAGE = 'ghcr.io/<owner>/fintrace-api@sha256:<digest-api>'
-$env:FINTRACE_WEB_IMAGE = 'ghcr.io/<owner>/fintrace-web@sha256:<digest-web>'
+$env:FINTRACE_API_IMAGE = 'ghcr.io/<owner>/fintrace-aca-api@sha256:<digest-api>'
+$env:FINTRACE_WEB_IMAGE = 'ghcr.io/<owner>/fintrace-aca-web@sha256:<digest-web>'
 $env:GHCR_PULL_USER = '<tai-khoan-doc-package>'
 $env:SUPABASE_URL = 'https://<project-ref>.supabase.co'
 foreach ($key in 'GHCR_READ_TOKEN','SUPABASE_PUBLISHABLE_KEY','FINTRACE_SUPABASE_SECRET_KEY') {

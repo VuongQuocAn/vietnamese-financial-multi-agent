@@ -147,11 +147,11 @@ Write-Host "Verified subscription, Microsoft.App, $Region, environment usage $($
 Write-Host "Plan: $rg / fintrace-env / fintrace-api + fintrace-web, $Profile, paid AI $([bool]$EnableAi)."
 if ($Action -eq 'Preflight') { return }
 
-if ($env:FINTRACE_API_IMAGE -cnotmatch '^ghcr\.io/([a-z0-9-]+)/fintrace-api@sha256:[a-f0-9]{64}$') {
+if ($env:FINTRACE_API_IMAGE -cnotmatch '^ghcr\.io/([a-z0-9-]+)/fintrace-aca-api@sha256:[a-f0-9]{64}$') {
     throw 'Set FINTRACE_API_IMAGE to the full pinned GHCR digest reference.'
 }
 $owner = $Matches[1]
-if ($env:FINTRACE_WEB_IMAGE -cnotmatch "^ghcr\.io/$owner/fintrace-web@sha256:[a-f0-9]{64}$") {
+if ($env:FINTRACE_WEB_IMAGE -cnotmatch "^ghcr\.io/$owner/fintrace-aca-web@sha256:[a-f0-9]{64}$") {
     throw 'Set FINTRACE_WEB_IMAGE to the corresponding pinned GHCR digest reference.'
 }
 

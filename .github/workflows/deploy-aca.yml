@@ -90,7 +90,7 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io >/dev/null' EXIT
           for part in api web; do
-            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-$part"
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-aca-$part"
             digest=$(docker buildx imagetools inspect "$image:$SHA" | awk '/^Digest:/ {print $2}')
             var="${part^^}_DIGEST"
             [[ "$digest" == "${!var}" ]] || { echo "::error::Digest mismatch for $part"; exit 1; }
