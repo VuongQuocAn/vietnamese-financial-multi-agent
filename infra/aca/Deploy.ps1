@@ -185,7 +185,18 @@ if ($Action -eq 'Apply') {
     } finally {
         Remove-Item Env:FINTRACE_AI_KEY -ErrorAction SilentlyContinue
     }
-    Assert-Release
+    # ARM may finish before the previous revision has drained.
+    for ($attempt = 0; $attempt -lt 18; $attempt++) {
+        try {
+            Assert-Release
+            break
+        } catch {
+            if ($attempt -eq 17 -or $_.Exception.Message -notmatch '^(Release is not ready|Wait for the old backend revision)') {
+                throw
+            }
+            Start-Sleep -Seconds 10
+        }
+    }
     Write-Host 'Deployment ready internally. Verify the OAuth callback and use Open separately.'
     return
 }
