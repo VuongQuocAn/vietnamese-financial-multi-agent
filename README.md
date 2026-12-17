@@ -66,7 +66,7 @@ Bấm chỉ số nguồn bên cạnh một giá trị. **Evidence Viewer** hiể
 
 Mở **Đồ thị EF-EG** từ thanh điều hướng để xem toàn kho. Chọn doanh nghiệp, báo cáo, rồi chọn phần, bảng hoặc văn bản. Tìm theo mã, năm hoặc tên chỉ tiêu. Kéo để xoay, cuộn để thu phóng. Có danh sách thay thế khi WebGL không khả dụng.
 
-![Toàn cảnh các cụm doanh nghiệp và báo cáo trong Neural Cloud 3D của tài khoản thử có thêm một PDF](docs/web/images/neural.jpg)
+![Toàn cảnh các cụm doanh nghiệp và báo cáo trong Neural Cloud 3D của thư viện công khai](docs/web/images/neural.jpg)
 
 Từ Evidence Viewer, chọn **Khám phá EF-EG** để đi thẳng tới vị trí đã trích dẫn. **Đường lập luận** phân biệt toán hạng của Calculator và nguồn của kết luận đã xác minh. Các liên kết này lấy từ dữ liệu công bố của lượt hỏi. Chúng không mô tả mọi bước duyệt đồ thị của tác nhân.
 
