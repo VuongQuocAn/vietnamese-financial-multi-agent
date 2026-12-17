@@ -100,17 +100,6 @@ flowchart LR
 - **Giao diện** dùng Next.js, React, TypeScript và Three.js/WebGL2. Trình duyệt nhận tiến trình qua SSE. API `/api/cloud` trả từng vùng theo nhu cầu. Tổng quan hiển thị quan hệ chứa. Các cạnh nghiệp vụ gốc nằm ở vùng bằng chứng. Hạt sáng mờ chỉ dùng để trang trí.
 - **Máy chủ** dùng Python, FastAPI, LangGraph, SQLite và LocalE5 chạy trên CPU qua ONNX Runtime. Sau khi bắt đầu truy vấn toàn kho, chỉ mục trực quan hóa được tạo trong nền. Số đếm có thể tạm thời chưa đủ trong lúc lập chỉ mục.
 
-## Dữ liệu và giới hạn
-
-| Nguồn | Phạm vi |
-|---|---|
-| [Tài nguyên truy xuất ViFinBench và LocalE5](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/releases/tag/eo-portable-assets-v1) | 41 báo cáo của 15 doanh nghiệp. Nguồn nghiên cứu dùng JSON/OCR, có thể thiếu trang hoặc PDF gốc |
-| [Thư viện demo](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/releases/tag/eo-web-library-v1) | 7 PDF tải từ HNX và 5 lượt hội thoại mẫu đã lưu |
-| Đồ thị của bộ demo ban đầu | 48 báo cáo, 45 phiên dữ liệu sau khi loại trùng, 146.953 nút và 553.788 cạnh EF-EG |
-
-Lần đầu cần truy cập GitHub Releases và HNX. Backend xác minh SHA-256 theo [manifest truy xuất](src/core/runtime-assets.json) và [danh sách PDF](configs/web-library.json). Nếu tải lỗi, kiểm tra kết nối và log rồi chạy lại. Docker giữ cache và dữ liệu phiên trong hai volume riêng. Không cần cài Codex, Python hay Node.js trên máy để chạy bằng Docker.
-
-Khi tạo hội thoại mới, dùng **Chọn tài liệu** để đính kèm báo cáo cụ thể. Nếu không đính kèm, hệ thống tra cứu trong bộ báo cáo nghiên cứu. Bạn cũng có thể kéo một PDF vào hội thoại hoặc **Thư viện tài liệu**. Chỉ tải lên tài liệu được phép gửi đến nhà cung cấp. Trang cần Vision sẽ được gửi dưới dạng ảnh đến API OpenAI. Giới hạn mặc định là 50 MiB và 200 trang.
 
 ### Xử lý PDF mới
 
