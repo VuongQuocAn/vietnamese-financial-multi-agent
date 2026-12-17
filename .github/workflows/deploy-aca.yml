@@ -68,6 +68,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          GHCR_PULL_USER: ${{ vars.GHCR_PULL_USER }}
           SHA: ${{ inputs.source_sha }}
           API_DIGEST: ${{ inputs.api_digest }}
           WEB_DIGEST: ${{ inputs.web_digest }}
@@ -87,10 +89,10 @@ jobs:
           done
           [[ "$verified" == yes ]] || { echo "::error::Missing successful main publish job"; exit 1; }
           export DOCKER_CONFIG="$RUNNER_TEMP/fintrace-pull"
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_PULL_USER" --password-stdin
           trap 'docker logout ghcr.io >/dev/null' EXIT
           for part in api web; do
-            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-aca-$part"
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-runtime-$part"
             digest=$(docker buildx imagetools inspect "$image:$SHA" | awk '/^Digest:/ {print $2}')
             var="${part^^}_DIGEST"
             [[ "$digest" == "${!var}" ]] || { echo "::error::Digest mismatch for $part"; exit 1; }
