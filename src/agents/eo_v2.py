@@ -500,7 +500,9 @@ def display_value(value, unit):
 class EvidenceObligationAgent:
     independent_results = False
 
-    def __init__(self, gateway, workspace, question, request_id, filing=None, formula_guide=True, model=MODEL):
+    def __init__(
+        self, gateway, workspace, question, request_id, filing=None, formula_guide=True, model=MODEL
+    ):
         self.model = model
         self.gateway, self.workspace = gateway, workspace
         self.question, self.request_id = question, request_id
@@ -589,7 +591,9 @@ class EvidenceObligationAgent:
         goals = proposal.get("obligations") or []
         route = self.execution_route(self.route, goals)
         if route != self.route:
-            self.events.append(dict(event="calculation_route", coordinator_route=self.route, route=route))
+            self.events.append(
+                dict(event="calculation_route", coordinator_route=self.route, route=route)
+            )
             self.route = route
         selected = fixed or [alias for alias in proposal.get("filings", []) if alias in options]
         reason = "metadata_match" if fixed else "coordinator"
@@ -2279,7 +2283,9 @@ class EvidenceObligationAgent:
             # alone does not constrain the title of the table containing it.
             labels = [
                 normalize_search(str(src["row"][0]))
-                for item in items for src in item["sources"] if src.get("row")
+                for item in items
+                for src in item["sources"]
+                if src.get("row")
             ]
             for citation in citations:
                 value = citation.get("source_value")

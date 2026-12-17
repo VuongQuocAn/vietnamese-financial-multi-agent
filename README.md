@@ -170,7 +170,7 @@ python -m pip install --no-deps -e .
 python scripts/docker_demo.py --prepare-public-library artifacts/fintrace-public
 ```
 
-Mỗi lần chạy, cấp khóa bí mật backend qua kho bí mật hoặc nhập tại terminal bằng lệnh bên dưới. Không lưu vào biến `NEXT_PUBLIC_*`. Giữ `.env` Local tách biệt vì launcher Python cũng đọc tệp này.
+Khi mở terminal mới, kích hoạt lại `.\.venv\Scripts\Activate.ps1`. Mỗi lần chạy, cấp khóa bí mật backend qua kho bí mật hoặc nhập tại terminal bằng lệnh bên dưới. Không lưu vào biến `NEXT_PUBLIC_*`. Giữ `.env` Local tách biệt vì launcher Python cũng đọc tệp này.
 
 ```powershell
 $env:FINTRACE_MODE = 'cloud'
