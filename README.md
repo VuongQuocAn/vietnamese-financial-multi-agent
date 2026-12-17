@@ -2,6 +2,12 @@
 
 **Hỏi đáp có dẫn nguồn trên báo cáo tài chính tiếng Việt**
 
+**[Mở Live Demo](https://fintrace-web.ashymushroom-33817515.eastasia.azurecontainerapps.io)** · [Hội thoại mẫu](https://fintrace-web.ashymushroom-33817515.eastasia.azurecontainerapps.io/chat) · [Thư viện PDF](https://fintrace-web.ashymushroom-33817515.eastasia.azurecontainerapps.io/documents) · [Neural Cloud](https://fintrace-web.ashymushroom-33817515.eastasia.azurecontainerapps.io/graph)
+
+Chọn **Khám phá demo** để xem 5 lượt hỏi đáp đã ghi mà không cần đăng nhập. Chọn số trong phép tính để đối chiếu nguồn, rồi xem sơ đồ tác nhân hoặc đồ thị bằng chứng. Sau thời gian nghỉ, hãy dành khoảng một phút cho lần mở đầu, gồm cả thời gian chờ sau khi bấm vào demo. Trình xem PDF tải bản gốc từ HNX.
+
+Bản portfolio đang tắt AI trả phí. Đăng nhập Google cho phép dùng không gian cá nhân. QA trực tiếp và OCR cần được chủ dự án bật và cấp quyền riêng.
+
 FinTrace giúp người đọc lần theo một con số từ câu trả lời đến ô dữ liệu nguồn và trang báo cáo gốc. Với câu hỏi so sánh doanh thu hai năm, bạn có thể xem các giá trị đầu vào, phép tính, trích dẫn và trang PDF gốc trong cùng phiên làm việc.
 
 ![Hội thoại FinTrace ở chế độ khách với ba kết quả và bốn nguồn](docs/web/images/guest.jpg)
@@ -15,7 +21,7 @@ FinTrace giúp người đọc lần theo một con số từ câu trả lời �
 | Xem demo, phát lại 5 lượt hỏi hoặc dùng trên máy cá nhân | **Local** bằng Docker Compose | Một người dùng, SQLite và volume Docker. Xem mẫu miễn phí, không cần Supabase hoặc API key |
 | Thử tài khoản và không gian riêng trên máy phát triển | **Cloud** với dự án Supabase của bạn | Khách chỉ xem dữ liệu công khai. Sau đăng nhập Google có lịch sử, tìm kiếm, quản lý PDF, phản hồi và hạn mức riêng. AI mặc định tắt |
 
-Đây là nguyên mẫu nghiên cứu DACNTT về hỏi đáp đa tác nhân theo yêu cầu bằng chứng. Bài toán là tìm đúng chỉ tiêu, kỳ và đơn vị trong các báo cáo có bố cục khác nhau, rồi kiểm tra được từng số liệu trong câu trả lời. Chạy trên máy tin cậy. Chưa có dịch vụ web công khai.
+Đây là nguyên mẫu nghiên cứu DACNTT về hỏi đáp đa tác nhân theo yêu cầu bằng chứng. Bài toán là tìm đúng chỉ tiêu, kỳ và đơn vị trong các báo cáo có bố cục khác nhau, rồi kiểm tra được từng số liệu trong câu trả lời. Khi tự chạy Docker, hãy dùng máy tin cậy.
 
 ## Chạy thử bằng Docker
 
@@ -199,7 +205,7 @@ Mở [hội thoại](http://127.0.0.1:3080/chat) ở chế độ khách. Kiểm 
 | Cloud không khởi động | Kiểm tra biến ở cả hai terminal, migration và thư viện mẫu sạch. Không trỏ thư viện khách vào dữ liệu người dùng |
 | Đồ thị chưa đủ nút | Chờ chỉ mục hoàn thành. Dùng danh sách nếu trình duyệt thiếu WebGL2 |
 
-Chưa kiểm thử tải công khai hoặc nhiều replica. Bảo vệ thư mục tạm của backend vì có thể còn dữ liệu sau sự cố. Chưa có bảo đảm về độ chính xác cho báo cáo mới.
+Mới kiểm tra 2–3 phiên Guest đồng thời. Chưa kiểm thử tải lớn hoặc nhiều replica. Bảo vệ thư mục tạm của backend vì có thể còn dữ liệu sau sự cố. Chưa có bảo đảm về độ chính xác cho báo cáo mới.
 
 ## Phát triển và nghiên cứu
 

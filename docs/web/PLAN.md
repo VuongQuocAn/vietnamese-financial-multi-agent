@@ -26,7 +26,7 @@ Bản bàn giao ngày 17/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 | WEB-06 | Free Public Demo Deployment | TODO | WEB-05C |
 | [WEB-06A](WEB-06A.md) | Azure Container Apps Consumption, chi phí sau Student | DONE | GITHUB-SYNC-03 |
 | [WEB-06B](WEB-06B.md) | Docker Cloud, Guest độc lập, ACA, GHCR và giám sát | REVIEW | WEB-06A, WEB-06A.1 và WEB-05C |
-| [WEB-06C](WEB-06C.md) | Phát hành công khai Azure Container Apps | IN_PROGRESS | WEB-06B |
+| [WEB-06C](WEB-06C.md) | Phát hành công khai Azure Container Apps | REVIEW | WEB-06B |
 
 Lịch trên là kế hoạch. Chỉ thực thi Goal đang được giao. Tài liệu này không cấp quyền chi tiền, push, merge hoặc mở dịch vụ ra Internet.
 
@@ -109,7 +109,7 @@ Google PKCE, Guest, lịch sử cá nhân, PDF, OCR, EF-EG, phản hồi và quo
 
 ### WEB-06 · Free Public Demo Deployment
 
-[WEB-06A](WEB-06A.md) đã đánh giá Azure Container Apps Consumption. Checkpoint WEB-06A.1 ghi nhận provider đã đăng ký và có quota môi trường. Còn phải xác nhận năng lực cấp phát thực tế khi được phép. [WEB-06B](WEB-06B.md) đã kiểm tra Docker và chuẩn bị [hướng dẫn WEB-06C](../../infra/aca/README.md). Chờ nghiệm thu. Chưa publish hoặc triển khai.
+[WEB-06A](WEB-06A.md) đã đánh giá Azure Container Apps Consumption. Checkpoint WEB-06A.1 ghi nhận provider đã đăng ký và có quota môi trường. [WEB-06B](WEB-06B.md) chuẩn bị Docker và [hướng dẫn vận hành](../../infra/aca/README.md). [WEB-06C](WEB-06C.md) đã mở [FinTrace](https://fintrace-web.ashymushroom-33817515.eastasia.azurecontainerapps.io) tại East Asia. Guest dùng dữ liệu mẫu, AI tắt. Chờ Tech Lead nghiệm thu.
 
 ## 5. Bàn giao cuối mỗi Goal
 

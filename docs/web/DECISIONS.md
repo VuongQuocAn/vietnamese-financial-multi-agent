@@ -87,3 +87,7 @@ Chọn Next standalone, FastAPI Cloud cài tối thiểu và thư viện mẫu �
 ## 17/12/2026 · WEB-06C
 
 Tạo môi trường riêng trước khi cấp app. Giới hạn danh tính liên kết GitHub ở production và quyền ghi app trong nhóm FinTrace. Kiểm tra cả hai package private trước khi đẩy dữ liệu. Cloud dùng nguồn HNX theo yêu cầu và kiểm tra SHA trước khi chuyển cho trình xem, không phân phối lại PDF trong image. Giữ Local và thuật toán nghiên cứu.
+
+Tại East Asia, chỉ định rõ WorkloadProfiles với duy nhất Consumption bằng API 2026-07-01. [Express](https://learn.microsoft.com/en-us/azure/container-apps/express-overview) thiếu service discovery tích hợp. Trên môi trường thử, tên ngắn không phân giải và gọi FQDN riêng từ container web trả 404. Quy trình Open đã tự cô lập lại web. Chuyển tại chỗ giữ nguyên domain, rồi xác minh API chỉ nhận lưu lượng nội bộ. Dùng [tên app trong cùng môi trường](https://learn.microsoft.com/en-us/azure/container-apps/connect-apps) cho Next. Không đặt workload ngoài FinTrace ở đây.
+
+ARM có thể báo triển khai xong trước khi revision cũ ngừng hoạt động. Chờ hữu hạn và chỉ mở khi còn đúng một revision API hoạt động, hai digest khớp, cả hai probe sẵn sàng. Chỉ dùng cặp digest đã qua nghiệm thu Internet khi quay lui. Xem [báo cáo phát hành](WEB-06C.md).
