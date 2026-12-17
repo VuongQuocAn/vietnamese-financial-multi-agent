@@ -98,7 +98,6 @@ resource app 'Microsoft.App/containerApps@2026-01-01' = [for (item, i) in apps: 
          i == 0 ? [{ name: 'openai', value: paid ? aiKey : 'disabled' }] : [])
     }
     template: {
-      terminationGracePeriodSeconds: 60
       containers: [
         {
           name: item.name
