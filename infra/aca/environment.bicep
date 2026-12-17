@@ -1,10 +1,11 @@
 targetScope = 'resourceGroup'
 
-var location = resourceGroup().location
+@allowed(['eastasia', 'malaysiawest'])
+param location string = 'eastasia'
 var tags = { application: 'fintrace' }
 
 resource environment 'Microsoft.App/managedEnvironments@2026-07-01' = {
-  name: 'fintrace-env'
+  name: location == 'malaysiawest' ? 'fintrace-env-my' : 'fintrace-env'
   location: location
   tags: tags
   properties: {

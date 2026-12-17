@@ -1,5 +1,6 @@
 using './main.bicep'
 
+param location = readEnvironmentVariable('FINTRACE_REGION', 'eastasia')
 param profile = readEnvironmentVariable('FINTRACE_PROFILE')
 param enableAi = bool(readEnvironmentVariable('FINTRACE_ENABLE_AI'))
 param apiImage = readEnvironmentVariable('FINTRACE_API_IMAGE')

@@ -18,18 +18,20 @@ param aiKey string
 
 var demo = profile == 'DemoDay'
 var paid = enableAi
-var location = resourceGroup().location
-var site = 'https://fintrace-web.${environment.properties.defaultDomain}'
+@allowed(['eastasia', 'malaysiawest'])
+param location string = 'eastasia'
+var suffix = location == 'malaysiawest' ? '-my' : ''
+var site = 'https://fintrace-web${suffix}.${environment.properties.defaultDomain}'
 var tags = { application: 'fintrace' }
 
 resource environment 'Microsoft.App/managedEnvironments@2026-01-01' existing = {
-  name: 'fintrace-env'
+  name: 'fintrace-env${suffix}'
 }
 
 // Every release starts with the frontend isolated. Open it only in the separate Open step.
 var apps = [
   {
-    name: 'fintrace-api'
+    name: 'fintrace-api${suffix}'
     image: apiImage
     port: 8000
     health: '/api/health'
@@ -37,7 +39,7 @@ var apps = [
     memory: demo ? '3Gi' : '1.5Gi'
   }
   {
-    name: 'fintrace-web'
+    name: 'fintrace-web${suffix}'
     image: webImage
     port: 3000
     health: '/readyz'
@@ -62,7 +64,7 @@ var apiEnv = concat([
 ], paid ? [{ name: 'OPENAI_API_KEY', secretRef: 'openai' }] : [])
 
 var webEnv = [
-  { name: 'BACKEND_URL', value: 'http://fintrace-api' }
+  { name: 'BACKEND_URL', value: 'http://fintrace-api${suffix}' }
   { name: 'FINTRACE_SITE_URL', value: site }
   { name: 'NEXT_PUBLIC_FINTRACE_MODE', value: 'cloud' }
   { name: 'NEXT_PUBLIC_SUPABASE_URL', value: supabaseUrl }

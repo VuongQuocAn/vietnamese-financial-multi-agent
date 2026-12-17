@@ -18,9 +18,16 @@ foreach ($id in $sub,$tenant) {
         throw 'Set expected AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID before any operation.'
     }
 }
+if ($EnableAi -and $Region -eq 'eastasia' -and $Action -in 'Apply','Open') {
+    throw 'OpenAI rejected the East Asia deployment region. Use Guest only.'
+}
 $rg = 'fintrace-production'
 $base = "https://management.azure.com/subscriptions/$sub"
 $provider = "$base/resourceGroups/$rg/providers/Microsoft.App"
+$suffix = if ($Region -eq 'malaysiawest') { '-my' } else { '' }
+$envName = "fintrace-env$suffix"
+$apiName = "fintrace-api$suffix"
+$webName = "fintrace-web$suffix"
 $apiVersion = '2026-01-01'
 if ($Profile -cnotin 'DemoDay','Portfolio') { throw 'Use exact profile spelling.' }
 
@@ -46,13 +53,13 @@ function Set-FrontendVisibility([bool]$External) {
     try {
         $body = @{properties=@{configuration=@{ingress=@{external=$External; allowInsecure=$false; targetPort=3000; transport="auto"}}}}
         [IO.File]::WriteAllText($file, ($body | ConvertTo-Json -Depth 5))
-        $url = "$provider/containerApps/fintrace-web?api-version=$apiVersion"
+        $url = "$provider/containerApps/${webName}?api-version=$apiVersion"
         $null = Invoke-CheckedAz @('rest','--method','patch','--url',$url,'--body',"@$file",'--subscription',$sub)
     } finally {
         Remove-Item -LiteralPath $file
     }
     for ($i = 0; $i -lt 60; $i++) {
-        $web = (Read-App 'fintrace-web').properties
+        $web = (Read-App $webName).properties
         if ($web.provisioningState -eq 'Succeeded' -and $web.configuration.ingress.external -eq $External) {
             return
         }
@@ -61,8 +68,8 @@ function Set-FrontendVisibility([bool]$External) {
     throw 'Timed out waiting for frontend ingress. Verify its actual state before proceeding.'
 }
 function Assert-Release {
-    $api = Read-App 'fintrace-api'
-    $web = Read-App 'fintrace-web'
+    $api = Read-App $apiName
+    $web = Read-App $webName
     foreach ($app in $api,$web) {
         $p = $app.properties
         if ($app.tags.application -ne 'fintrace' -or $app.tags.profile -ne $Profile -or
@@ -73,7 +80,7 @@ function Assert-Release {
             throw 'Release is not ready or profile differs. Inspect revisions. Keep ingress isolated.'
         }
     }
-    $revisions = Read-Arm "$provider/containerApps/fintrace-api/revisions"
+    $revisions = Read-Arm "$provider/containerApps/$apiName/revisions"
     $writers = @($revisions.value | Where-Object { $_.properties.active })
     if ($writers.Count -ne 1 -or $writers[0].name -ne $api.properties.latestReadyRevisionName) {
         throw 'Wait for the old backend revision to deactivate. Do not reopen ingress.'
@@ -106,22 +113,29 @@ $exists = Invoke-CheckedAz @('group','exists','-n',$rg,'--subscription',$sub)
 $items = @()
 if ($exists) {
     $group = Invoke-CheckedAz @('group','show','-n',$rg,'--subscription',$sub)
-    if ($group.tags.application -ne 'fintrace' -or $group.location -ne $Region) {
+    if ($group.tags.application -ne 'fintrace' -or $group.location -ne 'eastasia') {
         throw 'The resource group is not owned by FinTrace or its region differs.'
     }
     $items = @(Invoke-CheckedAz @('resource','list','-g',$rg,'--subscription',$sub))
     foreach ($item in $items) {
-        if ($item.tags.application -ne 'fintrace' -or $item.location -ne $Region -or
-            "$($item.type)/$($item.name)" -notin @('Microsoft.App/managedEnvironments/fintrace-env',
+        $stem = $item.name -replace '-my$',''
+        $expected = if ($item.name.EndsWith('-my')) { 'malaysiawest' } else { 'eastasia' }
+        if ($item.tags.application -ne 'fintrace' -or $item.location -ne $expected -or
+            "$($item.type)/$stem" -notin @('Microsoft.App/managedEnvironments/fintrace-env',
                 'Microsoft.App/containerApps/fintrace-web','Microsoft.App/containerApps/fintrace-api')) {
             throw 'Unexpected resource in the dedicated resource group. Inspect ownership.'
         }
+        if ($expected -ne $Region -and $stem -eq 'fintrace-web' -and $Action -in 'Apply','Open' -and
+            (Read-App $item.name).properties.configuration.ingress.external -ne $false) {
+            throw 'Isolate the previous region and verify drain before cutover.'
+        }
     }
+    $items = @($items | Where-Object { $_.location -eq $Region })
 }
-$webExists = $items.name -contains 'fintrace-web'
+$webExists = $items.name -contains $webName
 if ($Action -eq 'Isolate') {
     if (!$webExists) { throw 'No existing FinTrace frontend.' }
-    if ((Read-App 'fintrace-web').properties.configuration.ingress.external) {
+    if ((Read-App $webName).properties.configuration.ingress.external) {
         Set-FrontendVisibility $false
     }
     Write-Host 'Frontend internal. Verify public access is closed and wait for all work to drain.'
@@ -142,11 +156,11 @@ foreach ($assignment in $policy) {
 $usages = Read-Arm "$base/providers/Microsoft.App/locations/$Region/usages"
 $count = $usages.value | Where-Object { $_.name.value -eq 'ManagedEnvironmentCount' }
 if ($null -eq $count.limit -or $null -eq $count.currentValue -or
-    ($items.name -notcontains 'fintrace-env' -and $count.currentValue -ge $count.limit)) {
+    ($items.name -notcontains $envName -and $count.currentValue -ge $count.limit)) {
     throw 'Managed environment quota missing or exhausted.'
 }
 Write-Host "Verified subscription, Microsoft.App, $Region, environment usage $($count.currentValue)/$($count.limit)."
-Write-Host "Plan: $rg / fintrace-env / fintrace-api + fintrace-web, $Profile, paid AI $([bool]$EnableAi)."
+Write-Host "Plan: $rg / $envName / $apiName + $webName, $Profile, paid AI $([bool]$EnableAi)."
 if ($Action -eq 'Preflight') { return }
 
 if ($env:FINTRACE_API_IMAGE -cnotmatch '^ghcr\.io/([a-z0-9-]+)/fintrace-runtime-api@sha256:[a-f0-9]{64}$') {
@@ -159,7 +173,7 @@ if ($env:FINTRACE_WEB_IMAGE -cnotmatch "^ghcr\.io/$owner/fintrace-runtime-web@sh
 
 if ($Action -eq 'Apply') {
     if ($items.Count -and !$Drained) { throw 'Existing stack. Isolate and confirm -Drained before applying.' }
-    if ($webExists -and (Read-App 'fintrace-web').properties.configuration.ingress.external -ne $false) {
+    if ($webExists -and (Read-App $webName).properties.configuration.ingress.external -ne $false) {
         throw 'Run Isolate before updating.'
     }
     foreach ($var in 'GHCR_PULL_USER','GHCR_READ_TOKEN','SUPABASE_PUBLISHABLE_KEY','FINTRACE_SUPABASE_SECRET_KEY') {
@@ -174,21 +188,22 @@ if ($Action -eq 'Apply') {
     }
     if (!$hasKey) {
         if ($EnableAi) { throw 'Missing OpenAI key.' }
-        if ($items.name -contains 'fintrace-api') {
-            $current = Read-App 'fintrace-api'
+        if ($items.name -contains $apiName) {
+            $current = Read-App $apiName
             if ($current.tags.aiKeyConfigured -eq 'yes' -or
                 $current.properties.template.containers[0].env.name -contains 'OPENAI_API_KEY') {
                 throw 'Restore the production secret before Apply. Refusing to erase a configured key.'
             }
         }
     }
-    if ($items.name -notcontains 'fintrace-env') { throw 'Provision environment.bicep and verify Consumption cores first.' }
-    $envInfo = Invoke-CheckedAz @('rest','--method','get','--url',"$provider/managedEnvironments/fintrace-env?api-version=2026-07-01",'--subscription',$sub)
+    if ($items.name -notcontains $envName) { throw 'Provision environment.bicep and verify Consumption cores first.' }
+    $envInfo = Invoke-CheckedAz @('rest','--method','get','--url',"$provider/managedEnvironments/${envName}?api-version=2026-07-01",'--subscription',$sub)
     if ($envInfo.properties.environmentMode -ne 'WorkloadProfiles' -or
         $envInfo.properties.workloadProfiles.Count -ne 1 -or
         $envInfo.properties.workloadProfiles[0].workloadProfileType -ne 'Consumption') {
         throw 'Expected WorkloadProfiles with Consumption only. Verify internal service discovery.'
     }
+    $env:FINTRACE_REGION = $Region
     $env:FINTRACE_PROFILE = $Profile
     $env:FINTRACE_ENABLE_AI = ([bool]$EnableAi).ToString().ToLowerInvariant()
     $env:FINTRACE_AI_KEY = if ($hasKey) { $env:OPENAI_API_KEY } else { 'disabled' }
@@ -219,11 +234,11 @@ if ($Action -eq 'Apply') {
 if ($Action -eq 'Open') {
     if (!$webExists) { throw 'No existing release.' }
     Assert-Release
-    $opening = !(Read-App 'fintrace-web').properties.configuration.ingress.external
+    $opening = !(Read-App $webName).properties.configuration.ingress.external
     try {
         if ($opening) { Set-FrontendVisibility $true }
-        $hostName = (Read-App 'fintrace-web').properties.configuration.ingress.fqdn
-        if ($hostName -notmatch '^fintrace-web\.[a-z0-9-]+\.[a-z0-9-]+\.azurecontainerapps\.io$') {
+        $hostName = (Read-App $webName).properties.configuration.ingress.fqdn
+        if ($hostName -notmatch ("^" + $webName + '\.[a-z0-9-]+\.' + $Region + '\.azurecontainerapps\.io$')) {
             throw 'Unexpected public FQDN. Inspect DNS and ingress.'
         }
         $site = "https://$hostName"

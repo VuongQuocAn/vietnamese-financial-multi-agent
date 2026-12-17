@@ -11,7 +11,7 @@ on:
       region:
         type: choice
         options: [eastasia, malaysiawest]
-        default: eastasia
+        default: malaysiawest
         required: true
       profile:
         type: choice
