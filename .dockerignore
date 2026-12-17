@@ -15,3 +15,15 @@
 **/.env*
 **/__pycache__
 **/*.pyc
+**/api_key
+**/secrets
+**/.secrets
+**/credentials*.json
+**/client_secret*.json
+**/*service-account*.json
+**/api_info.json
+**/*.key
+**/*.pem
+**/*.pdf
+**/*.sqlite*
+**/*.zip

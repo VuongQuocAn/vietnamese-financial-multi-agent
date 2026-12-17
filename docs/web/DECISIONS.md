@@ -65,3 +65,7 @@ Gắn nguồn trực tiếp trước Verifier. Cần duy nhất một tọa đ�
 - Giữ Local làm mặc định. Cloud yêu cầu cấu hình riêng ở Next và FastAPI, không được dùng chung kho Local. Guest xem mẫu. Tài khoản Google xác thực qua [Supabase Auth](https://supabase.com/docs/guides/auth/social-login/auth-google). Giữ email công khai ngoài giao diện trong khi chưa có SMTP.
 - Điều chỉnh lựa chọn WEB-05A về quyền runtime. FastAPI dùng Auth getUser với khóa công khai và JWT của người dùng. Sau xác minh, adapter phía server dùng quyền ghi cho dữ liệu cá nhân và worker, gắn owner cố định vào truy vấn và đường dẫn. PostgreSQL và Storage chỉ cho người dùng đọc dữ liệu của chính mình. [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) không thay thế kiểm tra ở API có đặc quyền.
 - Mỗi project chạy một backend. Supabase lưu dữ liệu bền vững. SQLite và chỉ mục trong workspace tạm được phục hồi theo chủ sở hữu. Tách khóa giữ chỗ QA và OCR, ngân sách tháng chung, AI mặc định tắt. Giữ nguyên thuật toán nghiên cứu và dữ liệu demo công khai. Xem [WEB-05B](WEB-05B.md).
+
+## 17/12/2026 · DACNTT-GITHUB-SYNC-03
+
+Giữ nguyên chuỗi từ SYNC-02 qua WEB-05B bằng fast-forward. Compose là cách chạy Local. Cloud dùng hai môi trường tách biệt vì Next cần cấu hình công khai khi build, còn FastAPI giữ khóa đặc quyền. Giữ nguyên thuật toán và migration. Đối chiếu [checkpoint phát hành](GITHUB-SYNC-03.md) và kết quả CI theo SHA.

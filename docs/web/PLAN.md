@@ -1,6 +1,6 @@
 # DACNTT · Kế hoạch phát triển web
 
-Bản bàn giao ngày 15/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển khai Codex local
+Bản bàn giao ngày 17/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển khai Codex local
 
 ## 1. Đọc đầu tiên khi mở phiên
 
@@ -8,7 +8,7 @@ Bản bàn giao ngày 15/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 
 **GITHUB-SYNC-02 · FinTrace trên main** tập hợp bốn Goal đã hoàn tất. Đọc [hướng dẫn chạy](../../README.md), [quyết định](DECISIONS.md), [checkpoint WEB-03](WEB-03.md) và [kiểm kê skill](skills-manifest.json). Khi tiếp quản, so SHA của `origin/main` với lần chạy [CI trên main](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/actions/workflows/ci.yml?query=branch%3Amain). Trạng thái CI gắn với từng commit.
 
-**Đã hoàn thành [WEB-05B](WEB-05B.md)** trên nhánh tính năng sau [WEB-05A](WEB-05A.md). Chưa đồng bộ main. Bước tiếp theo dự kiến là GITHUB-SYNC-03. Mục tiêu là đồ án tốt nghiệp và portfolio cá nhân để nhà tuyển dụng và giảng viên trải nghiệm FinTrace. Giữ quy mô demo, không mở rộng thành SaaS thương mại.
+**Đã hoàn thành [WEB-05B](WEB-05B.md)** trên nhánh tính năng sau [WEB-05A](WEB-05A.md). [GITHUB-SYNC-03](GITHUB-SYNC-03.md) tập hợp các mốc từ WEB-04 đến WEB-05B để phát hành trên main. Xác minh kết quả trên Actions theo SHA. Mục tiêu là đồ án tốt nghiệp và portfolio cá nhân để nhà tuyển dụng và giảng viên trải nghiệm FinTrace. Giữ quy mô demo, không mở rộng thành SaaS thương mại.
 
 | ID | Phạm vi | Trạng thái | Phụ thuộc |
 |---|---|---|---|
@@ -21,7 +21,7 @@ Bản bàn giao ngày 15/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 | WEB-04A | Sửa độ chính xác của trích dẫn | DONE | WEB-04 |
 | [WEB-05A](WEB-05A.md) | Chuẩn bị dịch vụ cloud | DONE | WEB-04A và storage |
 | [WEB-05B](WEB-05B.md) · `7c3bd4c` | Account & Personal Workspace | DONE | WEB-05A |
-| GITHUB-SYNC-03 | Đồng bộ các mốc web chưa push | TODO | WEB-05B |
+| [GITHUB-SYNC-03](GITHUB-SYNC-03.md) | Phát hành FinTrace trên main | REVIEW | WEB-05B |
 | WEB-06 | Free Public Demo Deployment | TODO | WEB-05B |
 
 Lịch trên là kế hoạch. Chỉ thực thi Goal đang được giao. Tài liệu này không cấp quyền chi tiền, push, merge hoặc mở dịch vụ ra Internet.

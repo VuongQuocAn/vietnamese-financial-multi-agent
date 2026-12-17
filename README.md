@@ -4,15 +4,18 @@
 
 FinTrace giúp người đọc lần theo một con số từ câu trả lời đến ô dữ liệu nguồn và trang báo cáo gốc. Với câu hỏi so sánh doanh thu hai năm, bạn có thể xem các giá trị đầu vào, phép tính, trích dẫn và trang PDF gốc trong cùng phiên làm việc.
 
-![Trang chủ FinTrace với sáu vai trò trong quy trình hỏi đáp](docs/web/images/landing.jpg)
+![Hội thoại FinTrace ở chế độ khách với ba kết quả và bốn nguồn](docs/web/images/guest.jpg)
 
-Đề tài DACNTT · **Khung đa tác nhân dựa trên yêu cầu bằng chứng cho hỏi đáp có dẫn nguồn trên báo cáo tài chính tiếng Việt.**
+**Thử ngay** · [Docker Local](#chạy-thử-bằng-docker) · [Xem mẫu](#khám-phá-bản-mẫu) · [Kiến trúc](#kiến-trúc) · [OpenAI](#openai-và-chi-phí) · [Supabase và Google](#cloud-với-supabase-và-google) · [Khắc phục lỗi](#khắc-phục-lỗi)
 
-[Chạy thử](#chạy-thử-bằng-docker) · [Khám phá bản mẫu](#khám-phá-bản-mẫu) · [Kiến trúc](#kiến-trúc) · [Dữ liệu](#dữ-liệu-và-giới-hạn) · [Tài liệu kỹ thuật](docs/README.md)
+## Chọn chế độ
 
-## Chế độ sử dụng
+| Mục tiêu | Cách chạy | Dữ liệu và quyền |
+|---|---|---|
+| Xem demo, phát lại 5 lượt hỏi hoặc dùng trên máy cá nhân | **Local** bằng Docker Compose | Một người dùng, SQLite và volume Docker. Xem mẫu miễn phí, không cần Supabase hoặc API key |
+| Thử tài khoản và không gian riêng trên máy phát triển | **Cloud** với dự án Supabase của bạn | Khách chỉ xem dữ liệu công khai. Sau đăng nhập Google có lịch sử, tìm kiếm, quản lý PDF, phản hồi và hạn mức riêng. AI mặc định tắt |
 
-Docker mặc định chạy **Local** cho một người, lưu lịch sử và tài liệu trên máy. **Cloud** dùng Google qua Supabase, cho phép khách xem lại ví dụ và người đã đăng nhập quản lý hội thoại, PDF riêng, cài đặt và đánh giá. Tác vụ AI trả phí trên Cloud mặc định tắt. Xem [cấu hình và giới hạn](docs/web/WEB-05B.md). Chỉ chạy trên máy tin cậy trong giai đoạn này.
+Đây là nguyên mẫu nghiên cứu DACNTT về hỏi đáp đa tác nhân theo yêu cầu bằng chứng. Bài toán là tìm đúng chỉ tiêu, kỳ và đơn vị trong các báo cáo có bố cục khác nhau, rồi kiểm tra được từng số liệu trong câu trả lời. Chạy trên máy tin cậy. Chưa có dịch vụ web công khai.
 
 ## Chạy thử bằng Docker
 
@@ -45,7 +48,7 @@ Mở [FinTrace](http://127.0.0.1:3080) khi hai dịch vụ đã sẵn sàng. Ki�
 
 Chọn **Mở trợ lý**, mở phiên mẫu của Vicem Bao bì Bút Sơn. Chọn lượt so sánh doanh thu thuần 2025 và 2024. Chuyển giữa **Ngắn gọn**, **Tiêu chuẩn** và **Chi tiết** để xem kết quả, phép tính và từng yêu cầu bằng chứng.
 
-![Hội thoại mẫu với số liệu hai kỳ, công thức và chỉ số nguồn](docs/web/images/chat.jpg)
+Bạn có thể kiểm tra câu trả lời ngay trên hai cột của B02. Lấy 450.474.531.227 trừ 355.507.372.286 được **94.967.158.941 đồng**. Mở Chi tiết để xem toán hạng và kết quả do Calculator ghi lại.
 
 ### 2. Phát lại luồng tác nhân
 
@@ -57,13 +60,13 @@ Chọn **Sơ đồ tác nhân** trong hội thoại để xem **Visual Multi-Age
 
 Bấm chỉ số nguồn bên cạnh một giá trị. **Evidence Viewer** hiển thị dòng và cột OCR, đồng thời mở đúng trang nếu có PDF. Ở mẫu BBS, bảng B02 trang 7 ghi 450.474.531.227 VND cho năm 2025 và 355.507.372.286 VND cho năm 2024. Chọn nguồn còn lại để so sánh ngay trên cùng trang.
 
-![Đối chiếu ô doanh thu trong Evidence Viewer và báo cáo gốc](docs/web/images/evidence.jpg)
+![Đối chiếu ô doanh thu trong Evidence Viewer và báo cáo gốc](docs/web/images/citation.jpg)
 
 ### 4. Khám phá Neural Cloud 3D
 
 Mở **Đồ thị EF-EG** từ thanh điều hướng để xem toàn kho. Chọn doanh nghiệp, báo cáo, rồi chọn phần, bảng hoặc văn bản. Tìm theo mã, năm hoặc tên chỉ tiêu. Kéo để xoay, cuộn để thu phóng. Có danh sách thay thế khi WebGL không khả dụng.
 
-![Toàn cảnh các cụm doanh nghiệp và báo cáo trong Neural Cloud 3D](docs/web/images/neural-cloud.jpg)
+![Toàn cảnh các cụm doanh nghiệp và báo cáo trong Neural Cloud 3D của tài khoản thử có thêm một PDF](docs/web/images/neural.jpg)
 
 Từ Evidence Viewer, chọn **Khám phá EF-EG** để đi thẳng tới vị trí đã trích dẫn. **Đường lập luận** phân biệt toán hạng của Calculator và nguồn của kết luận đã xác minh. Các liên kết này lấy từ dữ liệu công bố của lượt hỏi. Chúng không mô tả mọi bước duyệt đồ thị của tác nhân.
 
@@ -75,7 +78,11 @@ Một chỉ tiêu có thể xuất hiện ở nhiều cột hoặc bảng với 
 
 ```mermaid
 flowchart LR
-    Q[Câu hỏi] --> C[Coordinator]
+    UI[Next.js] -->|HTTP| API[FastAPI]
+    API -->|Câu hỏi| C[Coordinator]
+    API -->|PDF| P[Trích xuất native hoặc OCR]
+    P --> T[Kiểm tra trang và lập chỉ mục]
+    T --> S
     C -->|Yêu cầu bằng chứng| E[Evidence]
     S[(Chỉ mục truy xuất và EF-EG)] --> E
     E --> R[Reasoning]
@@ -83,6 +90,9 @@ flowchart LR
     K --> V[Verifier]
     R -->|Kết luận trực tiếp| V
     V -->|Đã xác minh| F[Final và trích dẫn]
+    F -->|SSE| UI
+    API --> L[(SQLite Local)]
+    API --> B[(Supabase Cloud)]
 ```
 
 - **Hybrid H** mặc định trên Web/API. Khi kế hoạch cần nhiều kết quả, H giữ riêng bằng chứng, phép tính và trạng thái kiểm chứng cho từng đầu ra. Nếu H trả `blocked`, hệ thống không tự chuyển sang Runner A.
@@ -108,9 +118,100 @@ FinTrace kiểm tra lớp chữ và hình học từng trang. Trang đủ tin c�
 
 Trong `.env`, `DACNTT_OCR_CONCURRENCY` mặc định 4, phạm vi 1–12. Điều chỉnh `DACNTT_OCR_RPM` và `DACNTT_OCR_TPM` theo hạn mức của dự án. `DACNTT_OCR_BUDGET_USD` mặc định 1 USD cho toàn bộ OCR của thư viện, lưu qua lần khởi động lại, tách khỏi chi phí QA. Không chuyển sang model khác nếu gọi Luna thất bại.
 
-Trình xem đánh dấu vùng khi có tọa độ đáng tin cậy. Với bản scan thiếu căn cứ định vị, đối chiếu ô trích xuất và trang PDF gốc. Các cảnh báo đọc sai dấu, nhãn hoặc kỳ cần được kiểm tra trước khi dùng số liệu.
+Trình xem đánh dấu vùng khi có tọa độ đáng tin cậy. Với bản scan thiếu căn cứ định vị, đối chiếu ô trích xuất và trang PDF gốc. Khi sửa liên kết trích dẫn số tiền, hệ thống chỉ chọn trong các ô bằng chứng đã cấp trước khi kiểm chứng. Các cảnh báo đọc sai dấu, nhãn hoặc kỳ cần được kiểm tra trước khi dùng số liệu.
 
 Bản local chưa có cách ly tài khoản. Không mở cổng demo ra Internet. Dữ liệu OCR có thể sai hoặc thiếu. Câu trả lời có thể chỉ hoàn thành một phần hoặc bị chặn khi thiếu bằng chứng. Hãy đối chiếu số liệu quan trọng với tài liệu gốc. Các ví dụ và replay minh họa cách hệ thống hoạt động, không phải ước lượng độ chính xác chung.
+
+## OpenAI và chi phí
+
+- **Local** · Để trống `OPENAI_API_KEY` nếu chỉ xem mẫu. Để hỏi mới hoặc OCR qua Vision, đặt khóa của bạn trong `.env` ở gốc repo rồi chạy `docker compose up -d --wait`. Chỉ cần một khóa có quyền dùng các model được chọn. Cấu hình mặc định trong [mẫu môi trường](.env.example) dùng `DACNTT_LLM_MODEL=gpt-4o-mini` cho QA và `gpt-6-luna` cho Vision. Không đưa khóa vào frontend, ảnh hoặc Git. Xem [cách bảo vệ khóa OpenAI](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety).
+- **Ngân sách Local** · QA mặc định 0,05 USD cộng dồn trong kho local. Khi chạy Python trực tiếp có thể đặt `--budget`. OCR có ngân sách riêng. `FINTRACE_AI_ENABLED` chỉ điều khiển Cloud.
+- **Cloud** · Chỉ bật khi đồng ý trả phí bằng cách cấp `OPENAI_API_KEY` và đặt `FINTRACE_AI_ENABLED=1` ở backend. Kiểm tra bảng giá và hạn mức tài khoản trước khi bật. Chi phí ước tính trong ứng dụng có thể khác hóa đơn. Không tự thử lại yêu cầu chưa rõ trạng thái tính phí.
+
+| Biến môi trường backend Cloud | Mặc định | Phạm vi |
+|---|---:|---|
+| `FINTRACE_MONTHLY_USD` | 5 | Ngân sách chung mỗi tháng |
+| `FINTRACE_QA_USD` | 0.05 | Khoản giữ trước cho một câu hỏi |
+| `FINTRACE_QA_DAILY` | 5 | Câu hỏi mỗi ngày mỗi tài khoản |
+| `FINTRACE_DOCUMENT_LIMIT` | 3 | PDF mỗi tài khoản |
+| `FINTRACE_PDF_MB` | 20 | MiB mỗi PDF |
+| `FINTRACE_OCR_MONTHLY` | 50 | Trang OCR mỗi tháng mỗi tài khoản |
+
+Hạn mức ngày và tháng theo UTC. Mỗi tài khoản chạy tối đa một QA và một OCR cùng lúc.
+
+![Mức sử dụng trên tài khoản kiểm thử WEB-05B khi tắt AI](docs/web/images/usage.jpg)
+
+## Cloud với Supabase và Google
+
+Dùng một dự án Supabase riêng và một backend duy nhất. Các lệnh dưới đây chạy trên PowerShell từ thư mục repo mới, với Python 3.12 và Node.js 24. Giữ Docker Local ở cổng khác hoặc dừng bằng `docker compose down`. Compose mặc định chỉ build giao diện Local.
+
+### 1. Chuẩn bị cơ sở dữ liệu
+
+1. Bật Data API cho schema `public`. Trong Storage tạo bucket **private** tên `fintrace-documents`. Cho phép `application/pdf` và `application/zip`, đặt giới hạn đủ cho cả PDF và snapshot OCR. Migration chỉ tạo policy cho Storage. Tránh policy khác mở quyền đọc toàn bucket.
+2. Dùng SQL Editor chạy toàn bộ [migration Personal Workspace](supabase/migrations/20261215074650_personal_workspace.sql) đúng một lần trên dự án mới. Nếu đã áp dụng, kiểm tra phiên bản trước khi tiếp tục.
+3. Trong Table Editor kiểm tra RLS trên `profiles`, `conversations`, `messages`, `documents`, `feedback` và `usage`. Policy `read_own` giới hạn đọc theo chủ tài khoản. Kiểm tra `fintrace_read_own` trên `storage.objects` đối chiếu thư mục chủ sở hữu và đường dẫn tài liệu. Mọi thao tác ghi đi qua backend. Xem [quyền Storage](https://supabase.com/docs/guides/storage/security/access-control) và [các loại khóa](https://supabase.com/docs/guides/getting-started/api-keys).
+
+### 2. Kết nối Google OAuth
+
+1. Mở [Google Auth Platform](https://console.cloud.google.com/auth/overview) trong trình duyệt cá nhân, chọn dự án của bạn. Khai báo Branding, Audience và thêm tài khoản thử nếu đang ở Testing. Trong Data Access chọn `openid`, `.../auth/userinfo.email` và `.../auth/userinfo.profile`.
+2. Trong Clients tạo **Web application**. Đặt JavaScript origin là `http://127.0.0.1:3080`. Dán đúng callback mà Supabase hiển thị vào **Authorized redirect URIs**, thường là `https://<project-ref>.supabase.co/auth/v1/callback`.
+3. Trong Supabase Authentication bật Google, nhập Client ID và Client Secret tại cấu hình provider. Tắt đăng nhập ẩn danh, email và các provider khác nếu chỉ chấp nhận Google. Guest của FinTrace không tạo tài khoản.
+4. Trong URL Configuration đặt Site URL `http://127.0.0.1:3080` và thêm `http://127.0.0.1:3080/auth/callback` vào Redirect URLs. Giữ nguyên scheme, host và cổng ở cả hai terminal. [Hướng dẫn Google của Supabase](https://supabase.com/docs/guides/auth/social-sign-in/auth-google).
+
+### 3. Terminal backend
+
+Cài phụ thuộc và tạo thư viện mẫu mới một lần. Lệnh chuẩn bị kiểm tra SHA-256. Chỉ dùng thư viện công khai riêng cho khách.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.lock.txt
+python -m pip install --no-deps -e .
+python scripts/docker_demo.py --prepare-public-library artifacts/fintrace-public
+```
+
+Mỗi lần chạy, cấp khóa bí mật backend qua kho bí mật hoặc nhập tại terminal bằng lệnh bên dưới. Không lưu vào biến `NEXT_PUBLIC_*`. Giữ `.env` Local tách biệt vì launcher Python cũng đọc tệp này.
+
+```powershell
+$env:FINTRACE_MODE = 'cloud'
+$env:FINTRACE_PUBLIC_LIBRARY = 'artifacts/fintrace-public/library'
+$env:WEB_ALLOWED_ORIGINS = 'http://127.0.0.1:3080'
+$env:SUPABASE_URL = Read-Host 'Project URL'
+$env:SUPABASE_PUBLISHABLE_KEY = Read-Host 'Publishable key'
+$env:FINTRACE_SUPABASE_SECRET_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Supabase secret key' -AsSecureString)).Password
+$env:FINTRACE_AI_ENABLED = '0'
+python scripts/run_web_demo.py --host 127.0.0.1 --port 8000
+```
+
+### 4. Terminal frontend
+
+Mở terminal riêng từ gốc repo, chỉ nhập hai giá trị công khai của cùng dự án. Giữ biến khi build và start. Build lại khi thay đổi chế độ hoặc cấu hình công khai.
+
+```powershell
+Set-Location web
+$env:NEXT_PUBLIC_FINTRACE_MODE = 'cloud'
+$env:NEXT_PUBLIC_SUPABASE_URL = Read-Host 'Project URL'
+$env:NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = Read-Host 'Publishable key'
+$env:FINTRACE_SITE_URL = 'http://127.0.0.1:3080'
+$env:BACKEND_URL = 'http://127.0.0.1:8000'
+npm ci
+npm run build
+node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3080
+```
+
+Mở [hội thoại](http://127.0.0.1:3080/chat) ở chế độ khách. Kiểm tra 7 PDF và 5 lượt mẫu. Đăng nhập Google bằng trình duyệt cá nhân để thử lưu hội thoại, đăng xuất và kiểm tra khách không thấy nội dung riêng. Next quản lý PKCE và cookie HttpOnly. API xác minh danh tính qua Supabase Auth. Sau khi khởi động lại, backend khôi phục hội thoại và chỉ mục theo tài khoản, tải PDF riêng khi cần. Tác vụ dở có thể cần tiếp tục thủ công. Xem [phạm vi đã kiểm tra và giới hạn phục hồi](docs/web/WEB-05B.md).
+
+## Khắc phục lỗi
+
+| Triệu chứng | Kiểm tra |
+|---|---|
+| Backend chưa healthy | Đọc `docker compose logs --tail 60 backend`, kiểm tra dung lượng và kết nối GitHub Releases, HNX. Giữ nguyên kiểm tra SHA và volume khi thử lại |
+| PDF chưa sẵn sàng | Xem trang lỗi, dữ liệu cần xác nhận, quyền model và ngân sách trước khi tiếp tục. Với Cloud kiểm tra MIME, kích thước và policy của bucket |
+| Sai redirect, lỗi 403 hoặc trở về Guest | Đối chiếu hai callback khác nhau ở bước 2. Tránh trộn `localhost` với `127.0.0.1`, bỏ dấu `/` cuối Site URL, kiểm tra test user và build lại Next |
+| Cloud không khởi động | Kiểm tra biến ở cả hai terminal, migration và thư viện mẫu sạch. Không trỏ thư viện khách vào dữ liệu người dùng |
+| Đồ thị chưa đủ nút | Chờ chỉ mục hoàn thành. Dùng danh sách nếu trình duyệt thiếu WebGL2 |
+
+Chưa kiểm thử tải công khai hoặc nhiều replica. Bảo vệ thư mục tạm của backend vì có thể còn dữ liệu sau sự cố. Chưa có bảo đảm về độ chính xác cho báo cáo mới.
 
 ## Phát triển và nghiên cứu
 

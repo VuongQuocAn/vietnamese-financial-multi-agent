@@ -100,3 +100,12 @@ test-results/
 /ViFinBench/refined/
 /ViFinBench/neutral/
 /ViFinBench/benchmark/**/*.jsonl
+
+# Cấu hình và công cụ cục bộ
+.venv-*/
+supabase/.temp/
+supabase/.branches/
+/api_info.json
+client_secret*.json
+/scripts/nr_cell_verifier.py
+/scripts/research_mh_attribution.py

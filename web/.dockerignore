@@ -5,3 +5,15 @@ node_modules
 *.log
 test-results
 playwright-report
+**/api_key
+**/secrets
+**/.secrets
+**/credentials*.json
+**/client_secret*.json
+**/*service-account*.json
+**/api_info.json
+**/*.key
+**/*.pem
+**/*.pdf
+**/*.sqlite*
+**/*.zip
