@@ -879,11 +879,19 @@ class Demo:
             )
             reports = run.get("reports") or ([report] if report else [])
             settings = replace(self.settings, model=run.get("model") or self.settings.model)
+            personal = self.store.personal
+
+            def authorize_call():
+                if not personal.enabled:
+                    raise PermissionError
+                personal.data.authorize("qa", run_id)
+
             budget = self.cli.Budget(
-                self.store.personal.qa_cap
-                if self.store.personal
+                personal.qa_cap
+                if personal
                 else self.budget.limit - self.budget.total - self.budget.unknown_usage_bound,
                 tuple(x / Decimal(1000000) for x in WEB_RATES[settings.model]),
+                before_send=authorize_call if personal else None,
             )
             resolver = self.resolver
             if report:
@@ -932,6 +940,17 @@ class Demo:
             self.budget.unknown_usage_bound += budget.unknown_usage_bound
             result["requested_model"] = settings.model
             result["runner"] = self.runner
+            if budget.stop == "authorization_failed":
+                result.update(
+                    status="technical_failure",
+                    detail="Không xác nhận được quyền sử dụng AI. Lượt hỏi đã dừng.",
+                )
+            elif personal and budget.unknown_usage_bound:
+                result.update(
+                    status="technical_failure",
+                    billing_unknown=True,
+                    detail="Chưa xác định được chi phí AI. Hệ thống sẽ không tự gửi lại.",
+                )
             if budget.stop == "budget_limit":
                 result.update(
                     status="technical_failure",
@@ -939,7 +958,7 @@ class Demo:
                 )
             for call in result.get("api", []):
                 status = call.get("http_status")
-                if status is not None and status >= 400:
+                if status is not None and status >= 400 and not result.get("billing_unknown"):
                     response_path = out / "qa" / f"{call['index']:02d}-response.json"
                     try:
                         code = json.loads(response_path.read_bytes())["error"].get("code")
@@ -979,6 +998,8 @@ class Demo:
         except Exception as error:
             LOG.exception("Run %s failed (%s)", run_id, type(error).__name__)
             result = dict(status="technical_failure", answer="", error=type(error).__name__)
+            if self.store.personal and (budget is None or budget.unknown_usage_bound):
+                result["billing_unknown"] = True
             self.store.update(run_id, state="technical_failure", result=result)
             self.store.event(run_id, dict(stage="final", phase="error", status="technical_failure"))
         finally:
@@ -1001,6 +1022,8 @@ class Demo:
             return pending
 
     def write_explanation(self, run):
+        if self.store.personal:
+            raise PermissionError("cloud_presentation_disabled")
         wire = []
         started = time.time()
         budget = self.cli.Budget(
@@ -1281,6 +1304,8 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
     )
 
     def require_qa_key():
+        if guest:
+            raise HTTPException(403, "Bản demo chỉ cho phép xem ví dụ.")
         if personal and (not personal.enabled or not app.state.demo.settings.api_key):
             raise HTTPException(403, "AI trả phí đang tắt. Bạn vẫn có thể xem ví dụ và lịch sử.")
         if not app.state.demo.settings.api_key:
@@ -1302,6 +1327,8 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
         store, docs = app.state.demo.store, documents.state.store
         if turn.question:
             require_qa_key()
+            if personal and not personal.data.access()["qa_enabled"]:
+                raise HTTPException(403, "Bạn cần quyền hỏi đáp để gửi câu hỏi kèm PDF.")
         session, key = str(turn.session), str(turn.client_key)
         if personal:
             personal.protect(session)
@@ -1375,7 +1402,9 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
                 stop = asyncio.Event()
 
                 async def monitor():
-                    while not guest and not stop.is_set():
+                    if guest or (personal and not personal.data.jobs_enabled):
+                        return
+                    while not stop.is_set():
                         try:
                             await asyncio.to_thread(
                                 advance_attachments, app.state.demo, documents.state
@@ -1655,6 +1684,8 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
             raise HTTPException(404, "Không có PDF cho nguồn này")
         if ref["filing"] != report["filing"]:
             raise HTTPException(409, "Nguồn khác báo cáo")
+        if guest or (personal and report["document"] in personal.public.public_ids):
+            raise HTTPException(404, "Mở PDF gốc để xem trang báo cáo.")
         # Render only on demand. Cached by the browser under immutable run/citation ID.
         with (
             PDF_LOCK,
@@ -1726,6 +1757,8 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
 
     @app.post("/api/runs/{run}/presentation")
     def start_explanation(run: UUID):
+        if personal or guest:
+            raise HTTPException(403, "Diễn giải bổ sung chỉ có ở chế độ Local.")
         require_qa_key()
         return app.state.demo.request_explanation(str(run))
 
@@ -1739,7 +1772,12 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
         return trace_cards(row) if (row.get("result") or {}).get("obligations") else []
 
     @app.get("/api/runs/{run}/events")
-    async def events(run: UUID, request: Request, after: int = 0, last_event_id: str = Header("")):
+    async def events(
+        run: UUID,
+        request: Request,
+        after: int = Query(0, ge=0, le=2**63 - 1),
+        last_event_id: str = Header(""),
+    ):
         d, run_id = app.state.demo, str(run)
         if last_event_id.isascii() and last_event_id.isdecimal() and len(last_event_id) <= 18:
             after = max(after, int(last_event_id))
@@ -1747,6 +1785,10 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
 
         async def stream():
             nonlocal after
+            # End cleanly before ingress cuts a long response. EventSource reconnects
+            # with Last-Event-ID and reads existing events without submitting any work.
+            reconnect_at = time.monotonic() + 180 if personal else float("inf")
+            heartbeat_at = 0.0
             while True:
                 if time.time() >= request.scope.get("fintrace_expiry", float("inf")):
                     break
@@ -1762,7 +1804,13 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
                 if terminal:
                     yield "event: finished\ndata: {}\n\n"
                     break
-                yield ": heartbeat\n\n"
+                now = time.monotonic()
+                if now >= reconnect_at:
+                    yield "retry: 1200\n\n"
+                    break
+                if now >= heartbeat_at:
+                    yield ": heartbeat\n\n"
+                    heartbeat_at = now + 12
                 await asyncio.sleep(0.3)
 
         return StreamingResponse(

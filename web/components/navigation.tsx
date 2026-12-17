@@ -90,7 +90,7 @@ export default function Navigation() {
         <ThemeButton />
         <AccountButton />
         {home && (
-          <Link className="primary" href="/chat">
+          <Link className="primary" href="/chat" prefetch={false}>
             Mở trợ lý <ArrowUpRight size={17} />
           </Link>
         )}

@@ -1,0 +1,97 @@
+.workspace-start {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 100dvh;
+  padding: 86px 22px;
+  text-align: center;
+  position: relative;
+  background: radial-gradient(ellipse at center, var(--surface), var(--bg) 75%);
+}
+.workspace-start .brand {
+  position: absolute;
+  top: 24px;
+  left: clamp(20px, 4vw, 64px);
+}
+.workspace-start h1 {
+  color: var(--ink);
+  font-size: clamp(22px, 4vw, 30px);
+  letter-spacing: -0.04em;
+  margin: 22px 0 10px;
+  text-wrap: balance;
+}
+.workspace-start p {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.75;
+  margin: auto;
+  max-width: 410px;
+  text-wrap: pretty;
+}
+.start-circuit {
+  width: min(438px, 100%);
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: space-between;
+  padding: 34px 4px;
+  isolation: isolate;
+}
+.start-circuit::before,
+.start-circuit::after {
+  content: "";
+  position: absolute;
+  height: 2px;
+  inset-inline: 8px;
+  z-index: -1;
+  background: var(--line);
+}
+.workspace-start:is([data-stage="connecting"], [data-stage="warming"], [data-stage="identity"]) .start-circuit::after {
+  background: linear-gradient(90deg, transparent 35%, var(--accent) 47%, #00b5ac 53%, transparent 65%) 100% / 300% 100%;
+  animation: start-signal 2s ease-in-out infinite;
+}
+@keyframes start-signal {
+  to { background-position: 0; }
+}
+.start-mark {
+  display: grid;
+  place-items: center;
+  width: clamp(68px, 17vw, 88px);
+  aspect-ratio: 1;
+  box-shadow: var(--shadow), 0 0 0 8px var(--tint);
+  border-radius: 32%;
+  border: 1px solid var(--line);
+  color: var(--accent);
+  background: var(--surface);
+}
+.start-actions, .start-home {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+.start-actions .button, .start-actions .primary, .start-home {
+  min-height: 44px;
+}
+.start-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 16px;
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.start-home {
+  color: var(--muted);
+  font-weight: 500;
+}
+.start-home:hover { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .start-circuit::after, .start-circuit * {
+    animation: none !important;
+  }
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { apiUrl } from "@/lib/documents";
 import dynamic from "next/dynamic";
 import { Component, Suspense, type ReactNode } from "react";
 
@@ -43,7 +44,7 @@ class ViewerErrorBoundary extends Component<
           </p>
           <a
             className="text-link"
-            href={`/api/documents/${encodeURIComponent(this.props.documentId)}/file`}
+            href={apiUrl(`/documents/${encodeURIComponent(this.props.documentId)}/file`)}
             target="_blank"
             rel="noreferrer"
           >

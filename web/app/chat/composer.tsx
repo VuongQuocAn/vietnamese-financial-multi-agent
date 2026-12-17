@@ -37,7 +37,8 @@ export function Composer({ chat }: { chat: ChatState }) {
     jump,
     uploading,
   } = chat;
-  const { mode, openLogin, openSettings } = useAccount();
+  const { mode, access, allowAction, openLogin, openAccess, openSettings } =
+    useAccount();
   const input = useRef<HTMLInputElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -67,10 +68,14 @@ export function Composer({ chat }: { chat: ChatState }) {
     return () => window.removeEventListener("resize", size);
   }, [question]);
   function attach(list: FileList | null) {
-    if (!list?.length || disabled) return;
+    if (!list?.length || disabled || !allowAction("upload")) return;
     const items = Array.from(list);
     if (items.some((f) => !f.name.toLowerCase().endsWith(".pdf"))) {
       setError("Vui lòng chọn tệp PDF.");
+      return;
+    }
+    if (access && items.some((f) => f.size > access.pdf_mb * 1048576)) {
+      setError(`Mỗi PDF được phép tối đa ${access.pdf_mb} MiB.`);
       return;
     }
     setFiles((old) => [
@@ -106,6 +111,13 @@ export function Composer({ chat }: { chat: ChatState }) {
             </button>
           </div>
         )}
+        {!chat.readOnly && mode === "user" && !access?.qa && (
+          <button className="limit-notice" onClick={openAccess}>
+            {access?.request_status === "pending"
+              ? "Đang chờ duyệt · Xem quyền truy cập AI"
+              : "Trải nghiệm AI trực tiếp · Xem quyền truy cập"}
+          </button>
+        )}
         {!chat.readOnly && (qaNotice || fileLimit) && (
           <button
             className="limit-notice"
@@ -114,7 +126,8 @@ export function Composer({ chat }: { chat: ChatState }) {
             {qaNotice}{" "}
             {fileLimit
               ? "Đã đạt giới hạn lưu PDF."
-              : "Bạn vẫn có thể đính kèm PDF khi để trống câu hỏi."}{" "}
+              : access?.ocr &&
+                "Bạn vẫn có thể đính kèm PDF khi để trống câu hỏi."}{" "}
             Xem mức sử dụng
           </button>
         )}
@@ -150,7 +163,7 @@ export function Composer({ chat }: { chat: ChatState }) {
             </strong>
             <p>
               {mode === "guest"
-                ? "Đăng nhập để đặt câu hỏi và lưu báo cáo riêng của bạn."
+                ? "Đăng nhập để tạo hội thoại và xin quyền sử dụng AI."
                 : "Tạo hội thoại riêng để đặt câu hỏi về các báo cáo công khai."}
             </p>
           </div>
@@ -220,7 +233,9 @@ export function Composer({ chat }: { chat: ChatState }) {
           )}
           {files.length > 0 && (
             <p className="upload-cost-note">
-              Trang cần OCR sẽ được gửi tới OpenAI và có thể phát sinh phí.
+              {mode === "user" && !access?.ocr_enabled
+                ? "OCR đang tạm dừng. Nên dùng PDF có văn bản."
+                : "Trang cần OCR sẽ được gửi tới OpenAI và có thể phát sinh phí."}
             </p>
           )}
           <textarea
@@ -251,7 +266,9 @@ export function Composer({ chat }: { chat: ChatState }) {
               aria-label="Đính kèm báo cáo PDF"
               title="Đính kèm PDF"
               disabled={disabled}
-              onClick={() => input.current?.click()}
+              onClick={() => {
+                if (allowAction("upload")) input.current?.click();
+              }}
             >
               <Paperclip size={19} />
             </button>

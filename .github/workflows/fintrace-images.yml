@@ -1,0 +1,140 @@
+name: FinTrace | Verify and build images
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish both images to PRIVATE GHCR after verification on main
+        type: boolean
+        default: false
+      private_confirmed:
+        description: Use approved release assets only after automated private visibility checks
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: fintrace-images-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  source:
+    uses: ./.github/workflows/ci.yml
+  images:
+    name: ${{ inputs.publish && 'publish' || 'verify' }}
+    needs: source
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.publish && 'production' || 'verification' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build private runtime targets
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          CONFIRMED: ${{ inputs.private_confirmed }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ "$PUBLISH" == true ]]; then
+            [[ "$CONFIRMED" == true ]]
+            [[ "$NEXT_PUBLIC_SUPABASE_URL" =~ ^https://[a-z0-9-]+\.supabase\.co$ ]]
+            [[ "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY" == sb_publishable_* ]]
+          else
+            export NEXT_PUBLIC_SUPABASE_URL=https://offline-web06b.supabase.co
+            export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=fixture-offline-public
+          fi
+          docker build --target cloud -t fintrace-api:test .
+          docker build --build-arg NEXT_PUBLIC_FINTRACE_MODE=cloud \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY \
+            --build-arg BACKEND_URL=http://fintrace-api --build-arg WEB_MAX_UPLOAD_BYTES=20971520 \
+            -t fintrace-web:test web
+      - name: Check image contents, non-root processes and offline Guest
+        run: |
+          set -euo pipefail
+          for part in api web; do
+            img="fintrace-$part:test"
+            docker history --no-trunc "$img" > "$RUNNER_TEMP/build-history"
+            if grep -qE 'sb_secret_|sk-proj-|BEGIN PRIVATE KEY' "$RUNNER_TEMP/build-history"; then exit 1; fi
+            docker run --rm --network none --entrypoint sh "$img" -ec '
+              test "$(id -u)" != 0
+              if [ -d /state/library ]; then test -z "$(find /state/library -iname "*.pdf" -print -quit)"; fi
+              test -z "$(find /app -type f \( -name ".env*" -o -name "*.pem" -o -name "*.key" -o -name "*.pdf" -o -name "*.sqlite*" \) -print -quit)"
+              if grep -rlE "sb_secret_[a-zA-Z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{30,}" /app; then exit 1; fi
+            '
+          done
+          docker run -d --network none --name api \
+            -e SUPABASE_URL=https://offline-web06b.supabase.co -e SUPABASE_PUBLISHABLE_KEY=fixture \
+            -e FINTRACE_SUPABASE_SECRET_KEY=fixture fintrace-api:test
+          docker run -d --network none --name web fintrace-web:test
+          trap 'docker rm -f api web' EXIT
+          for i in {1..45}; do
+            if docker exec api python -c 'import httpx; assert httpx.get("http://127.0.0.1:8000/api/health").json()["status"]=="ready"' 2>/dev/null; then break; fi
+            sleep 2
+          done
+          docker exec api python -c 'import httpx; c=httpx.Client(base_url="http://127.0.0.1:8000"); assert len(c.get("/api/documents").json()["items"])==7 and c.post("/api/sessions").status_code==401'
+          docker exec web node -e 'fetch("http://127.0.0.1:3000/readyz").then(r=>{if(!r.ok)process.exit(1)})'
+      - name: Publish private SHA tags
+        if: inputs.publish && inputs.private_confirmed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          namespace=users
+          if [[ "${{ github.event.repository.owner.type }}" == Organization ]]; then namespace=orgs; fi
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          visibility() {
+            status=$(curl -sS --max-time 20 -o "$RUNNER_TEMP/visibility.json" -w '%{http_code}' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "$GITHUB_API_URL/$namespace/$GITHUB_REPOSITORY_OWNER/packages/container/fintrace-$1")
+            case "$status" in
+              200) jq -er '.visibility' "$RUNNER_TEMP/visibility.json" ;;
+              404) echo missing ;;
+              *) echo "Cannot check package ($status)" >&2; exit 1 ;;
+            esac
+          }
+          for part in api web; do
+            repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-$part"
+            state=$(visibility "$part")
+            if [[ "$state" == missing ]]; then
+              # Empty build context, no source, credentials or assets.
+              printf 'FROM scratch\nLABEL org.opencontainers.image.source="https://github.com/%s"\n' "$GITHUB_REPOSITORY" |
+                docker build -t "$repo:visibility-check" -
+              docker push "$repo:visibility-check"
+              for i in {1..10}; do
+                state=$(visibility "$part")
+                if [[ "$state" != missing ]]; then break; fi
+                sleep 4
+              done
+            fi
+            [[ "$state" == private ]] || { echo "::error::Private visibility not verified for $part"; exit 1; }
+            echo "$part private before publication"
+          done
+          for part in api web; do
+            repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-$part"
+            docker tag "fintrace-$part:test" "$repo:$GITHUB_SHA"
+            docker push "$repo:$GITHUB_SHA"
+            [[ "$(visibility "$part")" == private ]]
+            echo "$part private after publication"
+            docker buildx imagetools inspect "$repo:$GITHUB_SHA" | awk '/^Name:|^Digest:/' | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Verify read-only runtime access
+        if: inputs.publish && inputs.private_confirmed
+        env:
+          GHCR_PULL_USER: ${{ vars.GHCR_PULL_USER }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          scopes=$(curl -fsS -D - -o /dev/null -H "Authorization: Bearer $GHCR_READ_TOKEN" https://api.github.com/user |
+            tr -d '\r' | awk 'tolower($1)=="x-oauth-scopes:" { $1=""; print }' | xargs)
+          [[ "$scopes" == "read:packages" ]] || { echo "::error::Expected read:packages only"; exit 1; }
+          echo "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_PULL_USER" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          for part in api web; do
+            docker buildx imagetools inspect "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-$part:$GITHUB_SHA" >/dev/null
+          done

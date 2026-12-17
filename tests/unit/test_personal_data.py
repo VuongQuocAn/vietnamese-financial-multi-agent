@@ -52,6 +52,7 @@ def test_owner_cannot_be_replaced_by_input(account):
 
 
 def test_quota_no_duplicate_and_private_errors(account):
+    account.enabled = True
     results = iter(["ok", "duplicate", "busy", "quota", "budget"])
 
     def handler(request):

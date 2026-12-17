@@ -1,0 +1,29 @@
+name: FinTrace | Supabase health
+on:
+  schedule:
+    - cron: '23 2 * * 1,4'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' || vars.FINTRACE_MONITOR == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Read-only database and Auth checks
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SUPABASE_URL" =~ ^https://[a-z0-9-]+\.supabase\.co$ ]]
+          [[ "$SUPABASE_PUBLISHABLE_KEY" == sb_publishable_* ]]
+          get() {
+            curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
+              -H "apikey: $SUPABASE_PUBLISHABLE_KEY" "$SUPABASE_URL/$1"
+          }
+          get rest/v1/rpc/fintrace_health | jq -e '. == 1' >/dev/null
+          get auth/v1/health | jq -e '.name != null' >/dev/null
+      - if: failure()
+        run: echo "::error::Supabase health check failed. Check Dashboard, project state and the read-only RPC."

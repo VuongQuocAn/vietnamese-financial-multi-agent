@@ -7,6 +7,8 @@ import {
   ChevronRight,
   Files,
   Gauge,
+  KeyRound,
+  ShieldCheck,
   HardDrive,
   LogOut,
   MessagesSquare,
@@ -27,6 +29,7 @@ import {
   type Profile,
   type Usage,
 } from "./account";
+import { AccessPanel, AccessStatus } from "./access-panel";
 
 type Props = {
   panel: Panel;
@@ -35,7 +38,9 @@ type Props = {
   notice: string;
   problem: string;
   prefs: Partial<Preferences>;
-  save: (changes: Partial<Omit<Profile, "usage">>) => Promise<boolean>;
+  save: (
+    changes: Partial<Pick<Profile, "display_name" | "preferences">>,
+  ) => Promise<boolean>;
   saving: boolean;
 };
 const tabs = [
@@ -56,7 +61,7 @@ function Login({ notice, close }: Pick<Props, "notice" | "close">) {
     const controller = new AbortController();
     abort.current = controller;
     const data = new FormData();
-    data.set("next", location.pathname + location.search);
+    data.set("next", location.pathname === "/" ? "/chat" : location.pathname + location.search);
     try {
       const res = await fetch("/auth/login", {
         method: "POST",
@@ -194,6 +199,7 @@ function quotaReset(iso: string) {
 }
 
 function Limits({ usage }: { usage: Usage }) {
+  const { access } = useAccount();
   const items = [
     ["Câu hỏi", usage.qa_used, usage.qa_limit, quotaReset(usage.qa_reset_at)],
     [
@@ -211,33 +217,39 @@ function Limits({ usage }: { usage: Usage }) {
   ] as const;
   return (
     <>
-      {!usage.ai_enabled && (
-        <p className="account-note">
-          Tính năng AI đang tạm dừng. Bạn vẫn có thể đọc lại tài liệu và hội
-          thoại.
-        </p>
+      <AccessStatus />
+      {access?.jobs_enabled === false && (
+        <p role="status">FinTrace đang ở chế độ xem. Bạn vẫn có thể đọc tài liệu và lịch sử đã lưu.</p>
       )}
       {items.map(([label, used, limit, caption], i) => (
         <div className="account-meter" key={label}>
           <div>
             <b>{label}</b>
             <span>
-              {i === 2 ? used : "Còn " + Math.max(0, limit - used)} / {limit}
+              {limit > 0
+                ? "Còn " + Math.max(0, limit - used) + " / " + limit
+                : i === 2 && used
+                  ? "Đã lưu " + used
+                  : "Chưa có hạn mức"}
             </span>
           </div>
-          <progress
-            aria-label={label + " đã dùng"}
-            value={used}
-            max={limit || 1}
-          />
-          <small>
-            {used >= limit && (
-              <strong>
-                {i === 2 ? "Thư viện đã đầy. " : "Đã hết hạn mức. "}
-              </strong>
-            )}
-            {caption}
-          </small>
+          {limit > 0 && (
+            <>
+              <progress
+                aria-label={label + " đã dùng"}
+                value={Math.min(used, limit)}
+                max={limit}
+              />
+              <small>
+                {used >= limit && (
+                  <strong>
+                    {i === 2 ? "Thư viện đã đầy. " : "Đã hết hạn mức. "}
+                  </strong>
+                )}
+                {caption}
+              </small>
+            </>
+          )}
         </div>
       ))}
     </>
@@ -312,6 +324,7 @@ function SettingsPanel({
               </small>
             </div>
           </div>
+          <AccessStatus />
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -416,28 +429,37 @@ function SettingsPanel({
 
 export function AccountDialog(props: Props) {
   const { panel, close, problem, logout } = props;
-  const { user, name, openSettings, refreshAccount } = useAccount();
+  const { user, name, access, openAccess, openSettings, refreshAccount } =
+    useAccount();
   const dialog = useRef<HTMLDialogElement>(null);
   const menu = panel === "menu",
-    login = panel === "login";
+    login = panel === "login",
+    accessPanel = panel === "access";
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
     return () => node.close();
   }, []);
   useEffect(() => {
-    if (panel === "usage" || panel === "data") void refreshAccount();
+    if (["usage", "data", "access", "menu"].includes(panel))
+      void refreshAccount();
   }, [panel, refreshAccount]);
   useEffect(() => {
     dialog.current?.querySelector<HTMLElement>("h2")?.focus();
-  }, [menu, login]);
+  }, [menu, login, accessPanel]);
   return (
     <dialog
       ref={dialog}
       aria-labelledby="account-title"
       className={
         "account-dialog " +
-        (menu ? "is-menu" : login ? "is-login" : "is-settings")
+        (menu
+          ? "is-menu"
+          : login
+            ? "is-login"
+            : accessPanel
+              ? "is-access"
+              : "is-settings")
       }
       onCancel={close}
       onClick={(e) => {
@@ -455,6 +477,8 @@ export function AccountDialog(props: Props) {
         </button>
         {login ? (
           <Login {...props} />
+        ) : panel === "access" ? (
+          <AccessPanel problem={problem} />
         ) : menu ? (
           <>
             <div className="account-person">
@@ -466,6 +490,18 @@ export function AccountDialog(props: Props) {
                 <small>{user?.email}</small>
               </div>
             </div>
+            {access?.admin && (
+              <a className="account-row" href="/admin">
+                <ShieldCheck size={19} />
+                Quản trị FinTrace
+                <ArrowUpRight size={16} />
+              </a>
+            )}
+            <button className="account-row" type="button" onClick={openAccess}>
+              <KeyRound size={19} />
+              Quyền truy cập AI
+              <ChevronRight size={16} />
+            </button>
             <button
               className="account-row"
               type="button"

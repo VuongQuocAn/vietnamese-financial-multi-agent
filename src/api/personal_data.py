@@ -25,6 +25,13 @@ class PersonalData:
 
     def __init__(self, owner: str):
         self.owner = str(UUID(owner))
+        # Background work needs a resident worker. An unconfigured ACA app fails closed.
+        default = "0" if os.getenv("CONTAINER_APP_NAME") else "1"
+        self.jobs_enabled = os.getenv("FINTRACE_JOBS_ENABLED", default) == "1"
+        self.enabled = self.jobs_enabled and os.getenv("FINTRACE_AI_ENABLED", "0") == "1"
+        self.budget = Decimal(os.getenv("FINTRACE_MONTHLY_USD", "5"))
+        if not self.budget.is_finite() or self.budget < 0:
+            raise HTTPException(503, "Cấu hình ngân sách không hợp lệ.")
         url = os.getenv("SUPABASE_URL", "").rstrip("/")
         key = os.getenv("FINTRACE_SUPABASE_SECRET_KEY")
         if not key or not re.fullmatch(r"https://[a-z0-9-]+\.supabase\.co", url):
@@ -33,6 +40,12 @@ class PersonalData:
         if not key.startswith("sb_secret_"):
             headers["Authorization"] = f"Bearer {key}"
         self.client = httpx.Client(base_url=url, headers=headers, timeout=30)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
 
     def close(self):
         self.client.close()
@@ -138,6 +151,26 @@ class PersonalData:
             json={"p_owner": self.owner, **kwargs},
         )
 
+    def access(self):
+        access = self._rpc("access")
+        if not access:
+            raise HTTPException(503, "Không thể xác minh quyền.")
+        return access
+
+    def dashboard(self):
+        return self._rpc("dashboard")
+
+    def manage(self, action, payload):
+        return self._rpc("manage", p_action=action, p_payload=payload)
+
+    def authorize(self, kind, request):
+        if (
+            not self.enabled
+            or self._rpc("authorize", p_kind=kind, p_request=request, p_budget=str(self.budget))
+            != "ok"
+        ):
+            raise HTTPException(403, "Tác vụ đã dừng do quyền hoặc ngân sách thay đổi.")
+
     def usage(self) -> dict:
         return self._rpc("usage")
 
@@ -149,9 +182,11 @@ class PersonalData:
         amount: Decimal,
         *,
         qa_limit=5,
-        ocr_limit=50,
+        ocr_limit=30,
         budget=Decimal("5"),
     ) -> bool:
+        if not self.enabled:
+            raise HTTPException(403, "AI trả phí đang tắt.")
         result = self._rpc(
             "reserve",
             p_request=request_id,
@@ -160,8 +195,10 @@ class PersonalData:
             p_amount=str(amount),
             p_qa_limit=qa_limit,
             p_ocr_limit=ocr_limit,
-            p_budget=str(budget),
+            p_budget=str(min(self.budget, budget)),
         )
+        if result == "denied":
+            raise HTTPException(403, "Quyền truy cập AI hiện không khả dụng.")
         if result in ("ok", "duplicate"):
             return result == "ok"
         detail = {

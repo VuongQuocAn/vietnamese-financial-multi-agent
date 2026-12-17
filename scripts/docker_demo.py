@@ -8,6 +8,7 @@ import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
+from time import monotonic
 
 from run_web_demo import main
 from vietnamese_financial_multi_agent.core.runtime_assets import (
@@ -32,7 +33,7 @@ def download(cache, item):
     return target
 
 
-def prepare_library(state, cache):
+def prepare_library(state, cache, *, include_pdfs=True):
     state.mkdir(parents=True, exist_ok=True)
     library = state / "library"
     with installation_lock(state, "demo-seed"):
@@ -42,7 +43,7 @@ def prepare_library(state, cache):
                 stage = Path(tmp) / "library"
                 with zipfile.ZipFile(download(cache, lock)) as z:
                     z.extractall(stage)
-                for pdf in lock["pdfs"]:
+                for pdf in lock["pdfs"] if include_pdfs else ():
                     original = (
                         stage / "documents-store/documents" / pdf["document"] / "original.pdf"
                     )
@@ -53,20 +54,42 @@ def prepare_library(state, cache):
     return library
 
 
-def start():
+def bundle():
+    """Docker build only. Fetch from the pinned release, never a developer workspace."""
+    lock = json.loads(Path("src/core/runtime-assets.json").read_bytes())
+    root = Path("/bundle")
+    root.mkdir()
+    archive = download(
+        root,
+        dict(url=lock["url"], sha256=lock["archive_sha256"], bytes=lock["archive_bytes"]),
+    )
+    archive.rename(root / "query.zip")
+    with tempfile.TemporaryDirectory() as cache:
+        prepare_library(Path("/state"), Path(cache), include_pdfs=False)
+
+
+def start(*, cloud=False):
+    started = monotonic()
+    if cloud:
+        if os.environ.get("FINTRACE_MODE") != "cloud":
+            raise RuntimeError("Cloud image requires FINTRACE_MODE=cloud")
+        os.environ["DACNTT_ASSET_URL"] = "file:///bundle/query.zip"
     cache = Path(os.environ["DACNTT_CACHE_DIR"])
     assets = ensure_assets()
-    library = prepare_library(Path("/state"), cache)
+    print(f"startup verified_query_s={monotonic() - started:.3f}", flush=True)
+    library = Path("/state/library") if cloud else prepare_library(Path("/state"), cache)
     sys.argv[1:] = ["--host", "0.0.0.0", "--assets", str(assets), "--storage", str(library)]
     main()
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--prepare-public-library"]:
+    if sys.argv[1:] == ["--bundle"]:
+        bundle()
+    elif sys.argv[1:2] == ["--prepare-public-library"]:
         state = Path(sys.argv[2])
         if (state / "library").exists():
             raise SystemExit("Thư mục library đã tồn tại. Hãy kiểm tra nguồn dữ liệu.")
         with tempfile.TemporaryDirectory() as cache:
             print(prepare_library(state, Path(cache)))
     else:
-        start()
+        start(cloud=sys.argv[1:] == ["--cloud"])

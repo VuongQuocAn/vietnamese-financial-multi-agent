@@ -102,7 +102,10 @@ def assets(root):
 
 
 class Budget:
-    def __init__(self, limit=LIMIT, rates=(INPUT_PRICE, INPUT_PRICE / 2, OUTPUT_PRICE)):
+    def __init__(
+        self, limit=LIMIT, rates=(INPUT_PRICE, INPUT_PRICE / 2, OUTPUT_PRICE), *, before_send=None
+    ):
+        self.before_send = before_send
         self.rates = rates
         self.unknown_pricing = rates is None
         self.limit = limit
@@ -137,19 +140,40 @@ class Budget:
             self.reserved += maximum
         return maximum
 
-    def finish(self, maximum, usage, status):
+    def finish(self, maximum, usage, status, *, dispatched=True):
         with self.condition:
             self.reserved -= maximum
             self.condition.notify_all()
+            if self.before_send is not None and not dispatched:
+                return None
             if usage and "prompt_tokens" in usage and "completion_tokens" in usage:
                 if self.rates is None:
                     return None
                 actual = token_cost(usage, self.rates)
                 self.total += actual
                 return str(actual)
-            if status is None or status == 200:
+            if self.before_send is not None:
+                # A dispatched Cloud call with unclear billing must never be replayed.
+                self.stop = self.stop or "unknown_usage"
+            if self.before_send is not None or status is None or status == 200:
                 self.unknown_usage_bound += maximum
         return None
+
+
+def billable_usage(usage):
+    if not isinstance(usage, dict):
+        return False
+    details = usage.get("prompt_tokens_details") or {}
+    if not isinstance(details, dict):
+        return False
+    inputs, outputs = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    cached, writes = details.get("cached_tokens", 0), details.get("cache_write_tokens", 0)
+    return (
+        all(type(n) is int and n >= 0 for n in (inputs, outputs, cached, writes))
+        and cached <= inputs
+        and writes <= inputs
+        and usage.get("total_tokens", inputs + outputs) == inputs + outputs
+    )
 
 
 @contextmanager
@@ -167,8 +191,21 @@ def recorded_gateway(settings, budget, wire, directory):
             index = len(wire) + 1
             call_start = perf_counter()
             raw, parsed, status = None, None, None
+            dispatched = False
             try:
                 save(directory() / f"{index:02d}-request.json", body, settings.api_key)
+                if budget.before_send is not None:
+                    try:
+                        # Revalidate after any wait for budget, including recovery calls.
+                        budget.before_send()
+                    except Exception:
+                        with budget.lock:
+                            budget.stop = "authorization_failed"
+                        raise httpx.RequestError(budget.stop) from None
+                    with budget.lock:
+                        if budget.stop:
+                            raise httpx.RequestError(budget.stop)
+                dispatched = True
                 raw = transport.handle_request(request)
                 raw.read()
                 status = raw.status_code
@@ -185,13 +222,17 @@ def recorded_gateway(settings, budget, wire, directory):
                     raise httpx.RequestError(budget.stop)
                 return raw
             finally:
-                usage = (parsed or {}).get("usage")
-                cost = budget.finish(reserve, usage, status)
+                if not isinstance(parsed, dict):
+                    parsed = {}
+                usage = parsed.get("usage")
+                if budget.before_send is not None and not billable_usage(usage):
+                    usage = None
+                cost = budget.finish(reserve, usage, status, dispatched=dispatched)
                 wire.append(
                     dict(
                         index=index,
                         http_status=status,
-                        model=(parsed or {}).get("model"),
+                        model=parsed.get("model"),
                         usage=usage,
                         seconds=perf_counter() - call_start,
                         cost_usd=cost,
@@ -204,8 +245,17 @@ def recorded_gateway(settings, budget, wire, directory):
 
 
 def execute_case(
-    resolver, row, out, settings, hybrid, budget, paired=False, formula_guide=True,
-    *, agent_factory=EvidenceObligationAgent, resolve_question=None,
+    resolver,
+    row,
+    out,
+    settings,
+    hybrid,
+    budget,
+    paired=False,
+    formula_guide=True,
+    *,
+    agent_factory=EvidenceObligationAgent,
+    resolve_question=None,
 ):
     target = out / row["id"]
     target.mkdir()
@@ -299,15 +349,32 @@ def execute_case(
     return result
 
 
-def execute_group(rows, resolver, out, settings, budget, paired=False, formula_guide=True,
-                  agent_factory=EvidenceObligationAgent):
+def execute_group(
+    rows,
+    resolver,
+    out,
+    settings,
+    budget,
+    paired=False,
+    formula_guide=True,
+    agent_factory=EvidenceObligationAgent,
+):
     hybrid = HybridRAGTool()
     try:
         for row in rows:
             if budget.stop:
                 break
-            execute_case(resolver, row, out, settings, hybrid, budget, paired, formula_guide,
-                         agent_factory=agent_factory)
+            execute_case(
+                resolver,
+                row,
+                out,
+                settings,
+                hybrid,
+                budget,
+                paired,
+                formula_guide,
+                agent_factory=agent_factory,
+            )
     finally:
         hybrid.close()
 
@@ -332,8 +399,11 @@ def main():
     agent_factory = EvidenceObligationAgent
     if args.runner in {"langgraph", "hybrid"}:
         if args.paired_guide:
-            parser.error("--paired-guide requires the classic runner; omit --runner or use --runner classic")
+            parser.error(
+                "--paired-guide requires the classic runner; omit --runner or use --runner classic"
+            )
         from vietnamese_financial_multi_agent.agents.eo_graph import EOGraphAgent, HybridAgent
+
         agent_factory = HybridAgent if args.runner == "hybrid" else EOGraphAgent
     if not Decimal("0") < args.budget <= Decimal("0.60"):
         parser.error("Budget must be positive and at most 0.60 USD.")
@@ -361,9 +431,7 @@ def main():
                 for row in read(args.manifest)["selected"]
             ]
         )
-        assert 1 <= len(rows) <= 90 and len(
-            {r["id"] for r in rows}
-        ) == len(rows)
+        assert 1 <= len(rows) <= 90 and len({r["id"] for r in rows}) == len(rows)
         assert all(r["type"] in ({"NR"} if args.paired_guide else {"SH", "MH", "NR"}) for r in rows)
         paths = {metadata.resolve(), corpus / "catalog-index.json"}
         for key in resolver.metadata:
@@ -397,12 +465,21 @@ def main():
             for path, digest in pinned.items()
         },
         implementation={
-            name: sha(ROOT / name) for name in
-            (CODE
-             + (["src/agents/eo_graph.py"] if args.runner != "classic" else [])
-             + (["src/agents/qa_v2.py", "src/agents/qa_v2_contracts.py",
-                 "src/agents/qa_v2_proof.py", "src/evidence/paths.py"]
-                if args.runner == "hybrid" else []))
+            name: sha(ROOT / name)
+            for name in (
+                CODE
+                + (["src/agents/eo_graph.py"] if args.runner != "classic" else [])
+                + (
+                    [
+                        "src/agents/qa_v2.py",
+                        "src/agents/qa_v2_contracts.py",
+                        "src/agents/qa_v2_proof.py",
+                        "src/evidence/paths.py",
+                    ]
+                    if args.runner == "hybrid"
+                    else []
+                )
+            )
         },
         v1=runtime(),
     )

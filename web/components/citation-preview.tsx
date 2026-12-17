@@ -1,5 +1,6 @@
 "use client";
 
+import { apiUrl } from "@/lib/documents";
 import {
   useEffect,
   useId,
@@ -32,7 +33,7 @@ export function citationInfo(run: Run, number: number) {
       : "Báo cáo " + number,
     pin: pin?.filing === citation.filing ? pin : undefined,
     path:
-      "/api/runs/" + encodeURIComponent(run.id) + "/citations/" + (number - 1),
+      "/runs/" + encodeURIComponent(run.id) + "/citations/" + (number - 1),
   };
 }
 
@@ -103,7 +104,7 @@ export function CitationExcerpt({
   useEffect(() => {
     if (rowIndex == null && (!onLocation || citation.location)) return;
     const controller = new AbortController();
-    fetch(path + "/excerpt", { signal: controller.signal })
+    fetch(apiUrl(path + "/excerpt"), { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!controller.signal.aborted) {
@@ -266,6 +267,8 @@ export function CitationLink({
     );
   if (!info) return <>{children}</>;
   const { citation, name, path, pin } = info;
+  const previewImage =
+    process.env.NEXT_PUBLIC_FINTRACE_MODE !== "cloud" || run.scope === "personal";
   return (
     <>
       <button
@@ -338,12 +341,12 @@ export function CitationLink({
             </strong>
             <SourceDetails info={info} />
             <div className="reader-preview">
-              {pin && (
+              {pin && previewImage && (
                 <Image
                   unoptimized
                   width={110}
                   height={155}
-                  src={path + "/image"}
+                  src={apiUrl(path + "/image")}
                   alt={"Ảnh trang " + citation.page}
                   onError={(e) => {
                     e.currentTarget.hidden = true;

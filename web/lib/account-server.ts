@@ -31,6 +31,14 @@ export function privateResponse(response: NextResponse) {
   return response;
 }
 
+// An unavailable project or upstream gateway is not proof the session expired.
+export function invalidSession(error: { status?: number; code?: string }) {
+  return error.status === 401 || [
+    "bad_jwt", "session_expired", "session_not_found", "refresh_token_not_found",
+    "refresh_token_already_used", "user_not_found",
+  ].includes(error.code ?? "");
+}
+
 export function failed(status = 503) {
   return privateResponse(
     NextResponse.json(

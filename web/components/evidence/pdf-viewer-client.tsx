@@ -1,5 +1,6 @@
 "use client";
 
+import { apiUrl } from "@/lib/documents";
 import { useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
@@ -74,12 +75,12 @@ export default function PdfViewerClient({
   const container = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const current = Math.max(1, Math.min(total || 1, Math.trunc(page) || 1));
-  const file = `/api/documents/${encodeURIComponent(documentId)}/file`;
+  const file = `/documents/${encodeURIComponent(documentId)}/file`;
 
   const renderKey = [current, width, zoom, loadAttempt].join(":");
   useEffect(() => {
     let live = true;
-    const handle = acquire(file + "?viewer=true");
+    const handle = acquire(apiUrl(file + "?viewer=true"));
     handle.task.promise
       .then((document) => {
         handle.loaded = true;
@@ -250,7 +251,7 @@ export default function PdfViewerClient({
           className="text-link"
           aria-label="Mở PDF gốc"
           title="Mở PDF gốc"
-          href={`${file}#page=${embedded ? page : current}`}
+          href={`${apiUrl(file)}#page=${embedded ? page : current}`}
           target="_blank"
           rel="noreferrer"
         >

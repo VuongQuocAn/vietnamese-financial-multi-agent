@@ -89,7 +89,7 @@ export default function Attachment({
   const [doc, setDoc] = useState<(Document & { created_at: string }) | null>(
     null,
   );
-  const { mode } = useAccount();
+  const { mode, allowAction } = useAccount();
   const editable = !readOnly && canEditDocument(mode, doc);
   const [info, setInfo] = useState<Info>({});
   const [error, setError] = useState("");
@@ -188,6 +188,7 @@ export default function Attachment({
         )
       : null;
   async function retry() {
+    if (!allowAction("ocr")) return;
     try {
       await api(`/attachments/${id}/retry`, { method: "POST" });
       setTick((n) => n + 1);

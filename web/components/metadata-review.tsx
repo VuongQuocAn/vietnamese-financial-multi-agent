@@ -1,5 +1,6 @@
 "use client";
 
+import { apiUrl } from "@/lib/documents";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAccount } from "./account";
 import { canEditDocument } from "@/lib/documents";
@@ -47,7 +48,7 @@ export function MetadataReview({
   session?: string;
 }) {
   const [doc, setDoc] = useState<Document | null>(null);
-  const { mode } = useAccount();
+  const { mode, allowAction } = useAccount();
   const editable = canEditDocument(mode, doc);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -83,7 +84,7 @@ export function MetadataReview({
   }, [id, reload]);
 
   async function retry(operation: "preflight" | "extract" = "preflight") {
-    if (!doc || !editable || retrying) return;
+    if (!doc || !editable || retrying || !allowAction("ocr")) return;
     setRetrying(true);
     setError("");
     try {
@@ -306,7 +307,7 @@ export function MetadataReview({
                 </Link>
                 <a
                   className="button"
-                  href={`/api/documents/${id}/file`}
+                  href={apiUrl(`/documents/${id}/file`)}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -375,7 +376,7 @@ export function MetadataReview({
                               <a
                                 key={source.pdf_page}
                                 className="text-link"
-                                href={`/api/documents/${id}/file#page=${source.pdf_page}`}
+                                href={apiUrl(`/documents/${id}/file`) + `#page=${source.pdf_page}`}
                                 target="_blank"
                                 rel="noreferrer"
                               >
@@ -488,6 +489,7 @@ export function MetadataForm({
   doc: Document;
   onSaved: (doc: Document) => void;
 }) {
+  const { allowAction } = useAccount();
   const [values, setValues] = useState<MetadataValues>(() =>
     initialValues(doc),
   );
@@ -503,6 +505,7 @@ export function MetadataForm({
     setValues((previous) => ({ ...previous, [key]: value }));
   }
   async function save(confirmed: boolean) {
+    if (confirmed && !allowAction("metadata")) return;
     setSaving(true);
     setError("");
     try {

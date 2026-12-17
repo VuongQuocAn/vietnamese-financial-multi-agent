@@ -115,16 +115,15 @@ Bản local chưa có cách ly tài khoản. Không mở cổng demo ra Internet
 
 - **Local** · Để trống `OPENAI_API_KEY` nếu chỉ xem mẫu. Để hỏi mới hoặc OCR qua Vision, đặt khóa của bạn trong `.env` ở gốc repo rồi chạy `docker compose up -d --wait`. Chỉ cần một khóa có quyền dùng các model được chọn. Cấu hình mặc định trong [mẫu môi trường](.env.example) dùng `DACNTT_LLM_MODEL=gpt-4o-mini` cho QA và `gpt-6-luna` cho Vision. Không đưa khóa vào frontend, ảnh hoặc Git. Xem [cách bảo vệ khóa OpenAI](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety).
 - **Ngân sách Local** · QA mặc định 0,05 USD cộng dồn trong kho local. Khi chạy Python trực tiếp có thể đặt `--budget`. OCR có ngân sách riêng. `FINTRACE_AI_ENABLED` chỉ điều khiển Cloud.
-- **Cloud** · Chỉ bật khi đồng ý trả phí bằng cách cấp `OPENAI_API_KEY` và đặt `FINTRACE_AI_ENABLED=1` ở backend. Kiểm tra bảng giá và hạn mức tài khoản trước khi bật. Chi phí ước tính trong ứng dụng có thể khác hóa đơn. Không tự thử lại yêu cầu chưa rõ trạng thái tính phí.
+- **Cloud** · Chỉ bật khi đồng ý trả phí bằng cách cấp `OPENAI_API_KEY` và đặt `FINTRACE_AI_ENABLED=1` ở backend, sau đó bật AI và chọn dịch vụ trong `/admin` của Owner. Xem [quyền, hạn mức và cách dừng](docs/web/WEB-05C.md). Kiểm tra bảng giá và hạn mức tài khoản trước khi bật. Chi phí ước tính trong ứng dụng có thể khác hóa đơn. Không tự thử lại yêu cầu chưa rõ trạng thái tính phí.
 
 | Biến môi trường backend Cloud | Mặc định | Phạm vi |
 |---|---:|---|
 | `FINTRACE_MONTHLY_USD` | 5 | Ngân sách chung mỗi tháng |
 | `FINTRACE_QA_USD` | 0.05 | Khoản giữ trước cho một câu hỏi |
-| `FINTRACE_QA_DAILY` | 5 | Câu hỏi mỗi ngày mỗi tài khoản |
-| `FINTRACE_DOCUMENT_LIMIT` | 3 | PDF mỗi tài khoản |
 | `FINTRACE_PDF_MB` | 20 | MiB mỗi PDF |
-| `FINTRACE_OCR_MONTHLY` | 50 | Trang OCR mỗi tháng mỗi tài khoản |
+
+Trong Cloud, tài khoản mới cần được duyệt. Mặc định khi cấp quyền là 5 câu/ngày, 3 PDF và 30 trang OCR/tháng. Chỉnh các giá trị này trong Admin Console.
 
 Hạn mức ngày và tháng theo UTC. Mỗi tài khoản chạy tối đa một QA và một OCR cùng lúc.
 
@@ -137,7 +136,7 @@ Dùng một dự án Supabase riêng và một backend duy nhất. Các lệnh d
 ### 1. Chuẩn bị cơ sở dữ liệu
 
 1. Bật Data API cho schema `public`. Trong Storage tạo bucket **private** tên `fintrace-documents`. Cho phép `application/pdf` và `application/zip`, đặt giới hạn đủ cho cả PDF và snapshot OCR. Migration chỉ tạo policy cho Storage. Tránh policy khác mở quyền đọc toàn bucket.
-2. Dùng SQL Editor chạy toàn bộ [migration Personal Workspace](supabase/migrations/20261215074650_personal_workspace.sql) đúng một lần trên dự án mới. Nếu đã áp dụng, kiểm tra phiên bản trước khi tiếp tục.
+2. Dùng SQL Editor chạy toàn bộ [migration Personal Workspace](supabase/migrations/20261215074650_personal_workspace.sql) đúng một lần trên dự án mới. Nếu đã áp dụng, kiểm tra phiên bản trước khi tiếp tục. Chạy tiếp hai [migration WEB-05C](supabase/migrations) theo thứ tự và [gắn UUID Owner đã xác minh](docs/web/WEB-05C.md).
 3. Trong Table Editor kiểm tra RLS trên `profiles`, `conversations`, `messages`, `documents`, `feedback` và `usage`. Policy `read_own` giới hạn đọc theo chủ tài khoản. Kiểm tra `fintrace_read_own` trên `storage.objects` đối chiếu thư mục chủ sở hữu và đường dẫn tài liệu. Mọi thao tác ghi đi qua backend. Xem [quyền Storage](https://supabase.com/docs/guides/storage/security/access-control) và [các loại khóa](https://supabase.com/docs/guides/getting-started/api-keys).
 
 ### 2. Kết nối Google OAuth

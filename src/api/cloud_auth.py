@@ -15,9 +15,28 @@ from uuid import UUID
 import httpx
 from fastapi import FastAPI, HTTPException
 from starlette.datastructures import Headers, MutableHeaders, QueryParams
-from starlette.responses import JSONResponse
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse
 
+from .ai_access import access_routes
 from .personal_workspace import Workspace
+
+
+class MinuteLimits:
+    """Per worker, separate from the durable AI ledger. Streams count only at open."""
+
+    def __init__(self):
+        self.counts = {}
+        self.minute = None
+
+    def check(self, category, actor, limit):
+        minute = int(time.monotonic() // 60)
+        if self.minute != minute:
+            self.counts.clear()
+            self.minute = minute
+        key = category, actor
+        self.counts[key] = self.counts.get(key, 0) + 1
+        if self.counts[key] > limit:
+            raise HTTPException(429, "Quá nhiều thao tác. Hãy thử lại sau một phút.")
 
 
 async def identity(client, header):
@@ -61,14 +80,23 @@ def public_seed(root, path):
     docs.public_ids = {p["document"] for p in catalog["pdfs"]}
     if set(docs.identifiers()) != docs.public_ids:
         raise RuntimeError("Cloud mode requires the separate web-library-v1 public seed")
+    docs.remote_pdfs = {}
     for p in catalog["pdfs"]:
         doc = docs.load(p["document"])
-        with docs.file(p["document"]).open("rb") as pdf:
-            if (
-                doc["filename"] != p["filename"]
-                or hashlib.file_digest(pdf, "sha256").hexdigest() != p["sha256"]
-            ):
-                raise RuntimeError("Unexpected file in the public library")
+        if (
+            doc["filename"] != p["filename"]
+            or doc["content_id"] != "sha256:" + p["sha256"]
+            or not p["url"].startswith("https://owa.hnx.vn/ftp/")
+            or not 0 < p["bytes"] <= 20 * 1024**2
+        ):
+            raise RuntimeError("Unexpected source in the public library")
+        # Older development seeds can still contain a verified local original.
+        path_pdf = docs.file(p["document"])
+        if path_pdf.is_file():
+            with path_pdf.open("rb") as pdf:
+                if hashlib.file_digest(pdf, "sha256").hexdigest() != p["sha256"]:
+                    raise RuntimeError("Unexpected file in the public library")
+        docs.remote_pdfs[p["document"]] = p
     # Pin the five released turns, their events and attachments, never a local conversation.
     digest = hashlib.sha256()
     db = sqlite3.connect((path / "sessions.sqlite3").as_uri() + "?mode=ro", uri=True)
@@ -99,6 +127,45 @@ def public_seed(root, path):
     return docs
 
 
+async def source_pdf(item, scope, receive, send):
+    """Relay a verified source only for the duration of this viewer request."""
+    headers = Headers(scope=scope)
+    viewer = QueryParams(scope["query_string"]).get("viewer") == "true"
+    if not viewer and "range" not in headers:
+        return await RedirectResponse(item["url"])(scope, receive, send)
+    if "," in headers.get("range", ""):
+        raise HTTPException(416, "Chỉ hỗ trợ một khoảng byte mỗi lần.")
+    with TemporaryDirectory(prefix="ft-source-") as folder:
+        path = Path(folder) / "source.pdf"
+        digest = hashlib.sha256()
+        try:
+            async with (
+                asyncio.timeout(24),
+                httpx.AsyncClient(trust_env=False, timeout=15) as client,
+            ):
+                async with client.stream(
+                    "GET", item["url"], headers={"Accept-Encoding": "identity"}
+                ) as upstream:
+                    if upstream.status_code != 200:
+                        raise HTTPException(502, "Không mở được PDF từ HNX.")
+                    with path.open("wb") as pdf:
+                        async for block in upstream.aiter_raw(65536):
+                            if pdf.tell() + len(block) > item["bytes"]:
+                                raise HTTPException(409, "PDF khác bản công bố đã đối chiếu.")
+                            digest.update(block)
+                            pdf.write(block)
+        except (httpx.HTTPError, TimeoutError):
+            raise HTTPException(502, "Chưa kết nối được nguồn PDF của HNX.") from None
+        if path.stat().st_size != item["bytes"] or digest.hexdigest() != item["sha256"]:
+            raise HTTPException(409, "PDF khác bản công bố đã đối chiếu.")
+        response = FileResponse(
+            path,
+            media_type="application/octet-stream" if viewer else "application/pdf",
+            headers={"Cache-Control": "private, no-store", "Content-Location": item["url"]},
+        )
+        await response(scope, receive, send)
+
+
 def cloud_app(root, assets, factory):
     url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
@@ -112,6 +179,10 @@ def cloud_app(root, assets, factory):
         raise RuntimeError("Missing FinTrace cloud configuration")
     path = Path(seed).resolve()
     guest = factory(root, path, assets, "0", guest=True)
+    control = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    access_routes(control, guest)
+    limits = MinuteLimits()
+    readers = asyncio.Semaphore(3)
     private = {}
     locks = {}
     active = {}
@@ -199,12 +270,19 @@ def cloud_app(root, assets, factory):
             graph = method == "POST" and re.fullmatch(r"/api/reports/[^/]+/[^/]+/graph", path)
             target = guest
             if not auth:
-                if (write and not graph) or path == "/api/account":
+                limits.check("guest", (scope.get("client") or ("proxy",))[0], 1200)
+                if (write and not graph) or path.split("/")[2] in ("account", "admin", "access"):
                     raise HTTPException(401, "Đăng nhập để sử dụng không gian cá nhân.")
             else:
                 owner, scope["fintrace_expiry"] = auth
                 parts = path.split("/")
                 resource = parts[2]
+                limits.check("account", owner, 1500)
+                if resource in ("admin", "access"):
+                    if write and resource == "access":
+                        limits.check("access", owner, 8)
+                    scope["fintrace_owner"] = owner
+                    return await control(scope, receive, private_response)
                 identifier = parts[3] if len(parts) > 3 else None
                 if identifier and resource in (
                     "documents",
@@ -232,6 +310,26 @@ def cloud_app(root, assets, factory):
                         raise HTTPException(403, "Dữ liệu mẫu chỉ cho phép đọc.")
                 target, user = await workspace(owner)
                 leased = owner
+                if write and not graph:
+                    access = await asyncio.to_thread(user.data.access)
+                    limits.check("write", owner, 90 if access["status"] == "approved" else 30)
+                    upload = path == "/api/documents" or (
+                        resource == "documents" and path.endswith("/metadata")
+                    )
+                    process = (
+                        resource == "documents"
+                        and path.endswith(("/process", "/resume", "/retry", "/reprocess"))
+                    ) or (resource == "attachments" and path.endswith("/retry"))
+                    question = resource == "sessions" and path.endswith("/runs")
+                    if (upload or process or question) and not user.data.jobs_enabled:
+                        raise HTTPException(
+                            403,
+                            "Tạm dừng xử lý tài liệu và hỏi đáp. Bạn vẫn có thể xem ví dụ và lịch sử.",
+                        )
+                    if (upload or process) and not access["ocr"]:
+                        raise HTTPException(403, "Bạn cần quyền tải lên và OCR.")
+                    if question and not access["qa_enabled"]:
+                        raise HTTPException(403, "Quyền hỏi đáp trực tiếp hiện không khả dụng.")
                 run = (
                     identifier
                     if resource == "runs"
@@ -246,6 +344,17 @@ def cloud_app(root, assets, factory):
                     await asyncio.to_thread(user.load_run, run)
                 if resource == "sessions" and identifier and identifier not in app.state.sessions:
                     await asyncio.to_thread(user.load_history, identifier)
+            source = re.fullmatch(r"/api/documents/([^/]+)/(file|pages/\d+/thumbnail)", path)
+            if source and method == "GET" and source[1] in app.state.public.public_ids:
+                if source[2] != "file":
+                    raise HTTPException(404, "Bản mẫu chỉ hiển thị trích dẫn.")
+                if readers.locked():
+                    raise HTTPException(429, "Đang tải nhiều báo cáo. Hãy thử lại sau.")
+                limits.check("source_pdf", "all", 36)
+                async with readers:
+                    return await source_pdf(
+                        app.state.public.remote_pdfs[source[1]], scope, receive, private_response
+                    )
             await target(scope, receive, private_response)
         except HTTPException as error:
             if started:

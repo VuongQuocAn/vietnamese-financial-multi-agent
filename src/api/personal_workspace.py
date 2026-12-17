@@ -49,12 +49,9 @@ class Workspace:
         self.public, self.seed = public, seed
         self.samples = {row["id"] for row in seed.sessions()}
         self.data = PersonalData(owner)
-        self.enabled = os.getenv("FINTRACE_AI_ENABLED", "0") == "1"
-        self.budget = Decimal(os.getenv("FINTRACE_MONTHLY_USD", "5"))
+        self.enabled = self.data.enabled
+        self.budget = self.data.budget
         self.qa_cap = Decimal(os.getenv("FINTRACE_QA_USD", "0.05"))
-        self.qa_limit = int(os.getenv("FINTRACE_QA_DAILY", "5"))
-        self.ocr_limit = int(os.getenv("FINTRACE_OCR_MONTHLY", "50"))
-        self.document_limit = int(os.getenv("FINTRACE_DOCUMENT_LIMIT", "3"))
         self.updated = {}
         self.loaded = set()
         self.feedback = {}
@@ -328,8 +325,6 @@ class Workspace:
             "qa",
             1,
             self.qa_cap,
-            qa_limit=self.qa_limit,
-            ocr_limit=self.ocr_limit,
             budget=self.budget,
         ):
             raise HTTPException(409, "Lượt hỏi đã được tiếp nhận.")
@@ -389,18 +384,28 @@ class Workspace:
                 else self.data.save("profiles", {"display_name": "", "preferences": {}})
             )
             usage = self.data.usage()
+            access = self.data.access()
+            access["jobs_enabled"] = self.data.jobs_enabled
+            active = self.enabled and bool(app.state.demo.settings.api_key)
+            for kind in ("qa", "ocr"):
+                access[kind + "_enabled"] &= active
+                if not access[kind]:
+                    access[kind + "_limit"] = 0
+            if not access["ocr"]:
+                access["document_limit"] = 0
             with self.docs.lock:
                 sizes = [self.docs.load(key)["size_bytes"] for key in self.docs.identifiers()]
             return dict(
                 display_name=profile["display_name"],
                 preferences=profile["preferences"],
+                access=access,
                 usage=dict(
-                    qa_limit=self.qa_limit,
-                    ocr_limit=self.ocr_limit,
+                    qa_limit=access["qa_limit"],
+                    ocr_limit=access["ocr_limit"],
                     documents=len(sizes),
-                    document_limit=self.document_limit,
+                    document_limit=access["document_limit"],
                     storage_bytes=sum(sizes),
-                    ai_enabled=self.enabled and bool(app.state.demo.settings.api_key),
+                    ai_enabled=access["qa_enabled"] or access["ocr_enabled"],
                     **{
                         key: usage[key]
                         for key in ("qa_used", "qa_reset_at", "ocr_used", "ocr_reset_at")
@@ -429,7 +434,7 @@ class Workspace:
                 if record["state"] != "done":
                     raise HTTPException(409, "Chỉ đánh giá câu trả lời đã hoàn tất.")
                 fields = payload.model_dump()
-                self.data.save("feedback", dict(message_id=key, **fields))
+                self.data.save("feedback", dict(message_id=key, handled=False, **fields))
                 self.feedback[key] = fields
                 return fields
 

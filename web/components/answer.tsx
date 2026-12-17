@@ -238,7 +238,9 @@ export function Answer({
             {run.state === "waiting_document"
               ? "Đã lưu câu hỏi. Kiểm tra báo cáo đính kèm trước khi tiếp tục."
               : run.state === "technical_failure"
-                ? "Lượt xử lý gặp lỗi kỹ thuật. Bạn có thể kiểm tra kết nối và thử lại."
+                ? run.result?.billing_unknown
+                  ? "Chưa xác định được chi phí AI. Hệ thống vẫn giữ hạn mức cho lượt này. Vui lòng chờ đối soát trước khi gửi lại."
+                  : "Lượt xử lý gặp lỗi kỹ thuật. Bạn có thể kiểm tra kết nối và thử lại."
                 : "Chưa có câu trả lời được xác minh."}
           </p>
         )}

@@ -1,3 +1,4 @@
+import { apiUrl } from "@/lib/documents";
 import { useEffect, useRef, useState } from "react";
 import type { GraphRun } from "@/lib/api";
 import type { Cloud, Pin } from "@/lib/cloud";
@@ -20,7 +21,7 @@ export function pinParams(pin?: Pin) {
 type Entry = { data: Cloud; run?: GraphRun };
 type Result = { key: string; entry?: Entry; error?: string };
 async function get<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch("/api/" + path, {
+  const response = await fetch(apiUrl("/" + path), {
     signal,
     cache: "no-store",
   }).catch(() => {

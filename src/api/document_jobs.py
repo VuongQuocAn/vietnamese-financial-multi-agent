@@ -151,6 +151,7 @@ CLOUD_ERRORS = {
     "unknown_cost": "Chưa xác định được chi phí OCR. Hãy kiểm tra trước khi thử lại từng trang.",
 }
 STOP_CODES = {
+    "ai_disabled",
     "unknown_cost",
     "usage_unavailable",
     "missing_key",
@@ -310,7 +311,24 @@ class DocumentJobs:
         doc["_attempts"][job["id"]]["job"] = deepcopy(job)
         self.store.save(doc)
 
+    def _enqueue(self, doc, phase=None):
+        # Commit a resumable checkpoint before acknowledging a new job or a retry.
+        identifier = doc["id"]
+        previous = self.store.load(identifier) if self.personal else None
+        self._state(doc, "queued", phase)
+        if self.personal:
+            try:
+                self.personal.snapshot(identifier, metadata_only=True)
+            except HTTPException:
+                # A rejected retry must not clear an uncertain page locally.
+                self.store.save(previous)
+                raise
+        self.queue.append(identifier)
+        self.wake.set()
+
     def submit(self, identifier, revision, key, operation="extract"):
+        if self.personal and not self.personal.data.jobs_enabled:
+            fail(403, "jobs_disabled", "Tạm dừng xử lý tài liệu.")
         with self.store.lock:
             doc = self.store.load(identifier)
             for attempt in doc["_attempts"].values():
@@ -343,18 +361,16 @@ class DocumentJobs:
                 dict(pdf_page=n, state="pending") for n in range(1, doc["page_count"] + 1)
             ]
             doc["latest_result"] = None
-            self._state(doc, "queued", "inspection")
-            if self.personal:
-                try:
-                    self.personal.snapshot(identifier, metadata_only=True)
-                except HTTPException:
-                    self._state(doc, "failed", error="usage_unavailable")
-                    raise
-            self.queue.append(identifier)
-            self.wake.set()
+            self._enqueue(doc, "inspection")
             return job, 202
 
     def control(self, identifier, action, page=None):
+        if (
+            action not in ("pause", "cancel")
+            and self.personal
+            and not self.personal.data.jobs_enabled
+        ):
+            fail(403, "jobs_disabled", "Tạm dừng xử lý tài liệu.")
         with self.store.lock:
             doc = self.store.load(identifier)
             stage = doc.get("stage")
@@ -401,9 +417,7 @@ class DocumentJobs:
                     item.update(state="pending", sending=False, error=None)
                 doc["job"].pop("stop_requested", None)
                 doc["job"]["only_page"] = page
-                self._state(doc, "queued")
-                self.queue.append(identifier)
-                self.wake.set()
+                self._enqueue(doc)
             return self.store.public(self.store.load(identifier))
 
     def _loop(self):
@@ -473,9 +487,12 @@ class DocumentJobs:
                 self._state(current, current["stage"])
                 if self.personal and "request" in fields:
                     try:
-                        if not self.personal.enabled:
+                        if not self.personal.enabled or not request:
                             raise OcrError("ai_disabled")
                         self.personal.snapshot(identifier, metadata_only=True)
+                        if blocked.is_set() or stopped():
+                            raise OcrError("provider_paused")
+                        self.personal.data.authorize("ocr", request)
                     except OcrError:
                         raise
                     except Exception:
@@ -561,8 +578,6 @@ class DocumentJobs:
                     len(deferred),
                     len(deferred) * MAX_TRIALS * Luna.MAX_COST,
                     budget=self.personal.budget,
-                    ocr_limit=self.personal.ocr_limit,
-                    qa_limit=self.personal.qa_limit,
                 )
             except HTTPException as exc:
                 return "ocr_limit" if exc.status_code == 429 else "usage_unavailable"

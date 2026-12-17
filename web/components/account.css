@@ -474,3 +474,100 @@ html[data-motion="reduced"] *::after {
     font-size: 11px;
   }
 }
+
+.account-dialog.is-access {
+  width: 484px;
+}
+.access-panel {
+  padding: 28px clamp(18px, 5vw, 32px) 16px;
+  background: linear-gradient(168deg, var(--tint), var(--surface) 30%);
+}
+.access-mark {
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+.access-panel h2 {
+  font-size: clamp(20px, 5vw, 24px);
+  text-wrap: balance;
+}
+.access-panel .account-note {
+  font-size: 14px;
+  margin-top: 8px;
+}
+.access-summary {
+  padding: 15px 16px 4px;
+  background: var(--soft);
+  border-radius: 14px;
+  line-height: 1.65;
+  margin-bottom: 18px;
+  font-size: 14px;
+}
+.access-summary p {
+  color: var(--muted);
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.access-summary button,
+.access-panel .account-guest,
+.access-panel .button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.access-summary button:hover {
+  text-decoration: underline;
+}
+.access-panel .account-guest,
+.access-panel .button {
+  font-size: 14px;
+  justify-content: center;
+}
+.access-panel .account-guest {
+  margin-bottom: 0;
+}
+.access-panel .button {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.access-panel .button:hover {
+  background: var(--tint);
+}
+.access-panel [role="status"] {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--success);
+  margin: 0 0 16px;
+}
+.access-panel label {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.access-panel input,
+.access-panel textarea {
+  min-width: 0;
+  width: 100%;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 400;
+  resize: vertical;
+}
+.access-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.access-actions > button {
+  flex: 1 1 164px;
+  font-size: 14px;
+}

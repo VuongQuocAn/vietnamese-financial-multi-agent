@@ -6,6 +6,7 @@ const backendUrl = (process.env.BACKEND_URL ?? "http://127.0.0.1:8000").replace(
 );
 
 const config: NextConfig = {
+  output: "standalone",
   // Progress must flush immediately; gzip buffers small SSE event chunks.
   compress: false,
   // Allow the PDF byte limit plus multipart headers through the same-origin proxy.

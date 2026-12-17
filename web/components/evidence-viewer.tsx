@@ -1,5 +1,6 @@
 "use client";
 
+import { apiUrl } from "@/lib/documents";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
@@ -95,7 +96,7 @@ export function EvidenceViewer({
   const page = position.page ?? citation.page;
   const sources = run.result?.citations ?? [];
   const file =
-    pin && "/api/documents/" + encodeURIComponent(pin.document) + "/file";
+    pin && apiUrl("/documents/" + encodeURIComponent(pin.document) + "/file");
   return (
     <aside className="evidence-viewer" aria-label="Bằng chứng">
       <dialog

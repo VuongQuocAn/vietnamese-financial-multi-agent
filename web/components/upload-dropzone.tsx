@@ -51,8 +51,9 @@ function ReportStack() {
 }
 
 export function UploadDropzone() {
-  const { mode, openLogin, usage, openSettings, refreshAccount } = useAccount();
-  const full = usage && usage.documents >= usage.document_limit;
+  const { mode, access, usage, allowAction, openAccess, refreshAccount } =
+    useAccount();
+  const full = access?.ocr && usage && usage.documents >= usage.document_limit;
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const request = useRef<XMLHttpRequest | null>(null);
@@ -65,8 +66,7 @@ export function UploadDropzone() {
   useEffect(() => () => request.current?.abort(), []);
 
   function select(files: File[]) {
-    if (mode === "guest") return openLogin();
-    if (full) return openSettings("usage");
+    if (!allowAction("upload")) return;
     if (request.current || !files.length) return;
     setProgress(null);
     if (files.length !== 1 || !/\.pdf$/i.test(files[0].name)) {
@@ -74,12 +74,17 @@ export function UploadDropzone() {
       setError("Vui lòng chọn đúng một tệp PDF.");
       return;
     }
+    if (access && files[0].size > access.pdf_mb * 1048576) {
+      setFile(null);
+      setError(`Mỗi PDF được phép tối đa ${access.pdf_mb} MiB.`);
+      return;
+    }
     setError("");
     setFile(files[0]);
   }
 
   function upload() {
-    if (!file || request.current) return;
+    if (!file || request.current || !allowAction("upload")) return;
     setUploading(true);
     setProgress(null);
     setError("");
@@ -102,6 +107,7 @@ export function UploadDropzone() {
     xhr.onload = () => {
       if (xhr.status === 401)
         window.dispatchEvent(new Event("ft:unauthorized"));
+      if (xhr.status === 403 && mode === "user") openAccess();
       if (xhr.status < 200 || xhr.status >= 300 || !xhr.response?.id) {
         fail(
           xhr.response?.error?.message ??
@@ -157,7 +163,9 @@ export function UploadDropzone() {
         </h2>
         <p id="upload-note" role="status">
           {mode === "guest" ? (
-            "Đăng nhập để tải PDF và đặt câu hỏi. Bạn vẫn có thể xem tài liệu công khai bên dưới."
+            "Đăng nhập để xin quyền tải PDF và đặt câu hỏi. Bạn vẫn có thể xem tài liệu công khai bên dưới."
+          ) : mode === "user" && !access?.ocr ? (
+            "Cần quyền PDF và OCR để thêm tài liệu. Bấm “Chọn tệp PDF” để xem quyền truy cập."
           ) : full ? (
             "Xóa bớt tài liệu cá nhân để thêm PDF mới. Bạn vẫn có thể mở tài liệu đã lưu."
           ) : file ? (
@@ -165,11 +173,16 @@ export function UploadDropzone() {
               {file.name} · {(file.size / 1024 / 1024).toFixed(2)} MiB
               <br />
               {mode === "user"
-                ? "Nhà cung cấp AI có thể xử lý các trang PDF cần OCR."
+                ? access?.ocr_enabled
+                  ? "Nhà cung cấp AI có thể xử lý các trang PDF cần OCR."
+                  : "OCR đang tạm dừng. Nên dùng PDF có văn bản."
                 : "Trang cần OCR sẽ được gửi tới OpenAI và có thể phát sinh phí."}
             </>
-          ) : mode === "user" ? (
-            "Kéo thả PDF vào đây. Nhà cung cấp AI có thể xử lý các trang cần OCR."
+          ) : access ? (
+            `Kéo thả PDF tối đa ${access.pdf_mb} MiB vào đây. ` +
+            (access.ocr_enabled
+              ? "Nhà cung cấp AI có thể xử lý các trang cần OCR."
+              : "OCR đang tạm dừng. Nên dùng PDF có văn bản.")
           ) : (
             "Kéo thả một tệp PDF vào đây. FinTrace tự đọc từng trang và chuẩn bị dữ liệu hỏi đáp."
           )}
@@ -230,13 +243,9 @@ export function UploadDropzone() {
       ) : (
         <button
           className="button primary"
-          onClick={() =>
-            mode === "guest"
-              ? openLogin()
-              : full
-                ? openSettings("usage")
-                : input.current?.click()
-          }
+          onClick={() => {
+            if (allowAction("upload")) input.current?.click();
+          }}
           aria-describedby="upload-note"
         >
           <Plus size={18} aria-hidden="true" />{" "}

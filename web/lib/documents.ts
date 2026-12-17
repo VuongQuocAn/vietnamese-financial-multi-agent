@@ -173,10 +173,17 @@ export function pageProgress(pages: ProcessingPage[] = []) {
     ),
   };
 }
+// Only explicit public sessions mark requests. Ordinary guests keep the original URLs.
+export function apiUrl(path: string) {
+  if (typeof document !== "undefined" && document.documentElement.dataset.ftGuest === "true")
+    return "/api" + path + (path.includes("?") ? "&" : "?") + "ft_guest=1";
+  return "/api" + path;
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/api${path}`, { ...init, cache: "no-store" });
+    response = await fetch(apiUrl(path), { ...init, cache: "no-store" });
   } catch {
     throw new Error("Mất kết nối. Vui lòng thử lại.");
   }

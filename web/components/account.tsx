@@ -11,7 +11,13 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronUp, LogIn, UserRound } from "lucide-react";
-import { AccountDialog } from "./account-dialog";
+import { usePathname, useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
+import { WorkspaceStart, connectWorkspace, type Startup } from "./workspace-start";
+
+const AccountDialog = dynamic(() =>
+  import("./account-dialog").then((module) => module.AccountDialog),
+);
 
 export type Preferences = {
   theme: "light" | "dark" | "system";
@@ -19,7 +25,7 @@ export type Preferences = {
   detail: "short" | "standard" | "detail";
 };
 export type Tab = "account" | "display" | "data" | "usage";
-export type Panel = Tab | "login" | "menu";
+export type Panel = Tab | "login" | "menu" | "access";
 export type User = {
   id: string;
   email: string;
@@ -39,18 +45,43 @@ export type Usage = {
   ocr_reset_at: string;
   ai_enabled: boolean;
 };
+export type Access = {
+  admin: boolean;
+  status:
+    | "user"
+    | "pending"
+    | "approved"
+    | "rejected"
+    | "expired"
+    | "revoked"
+    | "suspended";
+  qa: boolean;
+  ocr: boolean;
+  jobs_enabled?: boolean;
+  qa_enabled: boolean;
+  ocr_enabled: boolean;
+  expires_at: string | null;
+  pdf_mb: number;
+  request_status: "pending" | "approved" | "rejected" | null;
+};
 export type Profile = {
+  access: Access;
   display_name: string;
   preferences: Partial<Preferences>;
   usage: Usage;
 };
-type Changes = Partial<Omit<Profile, "usage">>;
+type Changes = Partial<Pick<Profile, "display_name" | "preferences">>;
+type AccessAction = "qa" | "upload" | "metadata" | "ocr";
 type Account = {
   mode: "local" | "guest" | "user";
+  publicOnly: boolean;
   userId: string | null;
   user: User | null;
   name: string;
+  access: Access | null;
   usage: Usage | null;
+  openAccess: () => void;
+  allowAction: (action: AccessAction) => boolean;
   detail: Preferences["detail"];
   reducedMotion: boolean;
   openLogin: () => void;
@@ -122,11 +153,18 @@ async function getIdentity() {
 }
 
 export function AccountProvider({ children }: { children: ReactNode }) {
+  // A transition away from the landing page opens a fresh workspace session.
+  const home = usePathname() === "/";
+  return <Session key={home ? "home" : "workspace"} home={home}>{children}</Session>;
+}
+
+function Session({ children, home }: { children: ReactNode; home: boolean }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [phase, setPhase] = useState<
-    "loading" | "ready" | "offline" | "logout" | "logout-error"
-  >(cloud ? "loading" : "ready");
+    Startup | "ready" | "logout" | "logout-error"
+  >(home ? "ready" : "connecting");
+  const [publicOnly, setPublicOnly] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
@@ -136,9 +174,56 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const userId = user?.id ?? null;
   const mode = !cloud ? "local" : user ? "user" : "guest";
   const prefs = profile?.preferences;
-  const openLogin = useCallback(() => setPanel("login"), []);
+  const access = profile?.access ?? null;
+  const usage = profile?.usage ?? null;
+  const openAccess = useCallback(() => setPanel("access"), []);
+  const router = useRouter();
+  const openLogin = useCallback(async () => {
+    if (home) {
+      try {
+        if ((await getIdentity()).user) {
+          router.push("/chat");
+          return;
+        }
+      } catch {
+        setNotice(authMessages.offline);
+      }
+    }
+    setPanel("login");
+  }, [home, router]);
   const openMenu = useCallback(() => setPanel("menu"), []);
   const openSettings = useCallback((tab: Tab = "account") => setPanel(tab), []);
+
+  function allowAction(action: AccessAction) {
+    if (mode === "local") return true;
+    if (mode === "guest") {
+      openLogin();
+      return false;
+    }
+    if (
+      !access ||
+      !usage ||
+      (access.expires_at && Date.parse(access.expires_at) <= Date.now()) ||
+      !(action === "qa" ? access.qa : access.ocr)
+    ) {
+      openAccess();
+      return false;
+    }
+    // Native PDF metadata needs the existing OCR grant, but no new upload slot
+    // or paid call. The backend gates any fallback to paid OCR separately.
+    if (
+      access.jobs_enabled === false ||
+      (action === "qa" &&
+        (!access.qa_enabled || usage.qa_used >= usage.qa_limit)) ||
+      (action === "ocr" &&
+        (!access.ocr_enabled || usage.ocr_used >= usage.ocr_limit)) ||
+      (action === "upload" && usage.documents >= usage.document_limit)
+    ) {
+      openSettings("usage");
+      return false;
+    }
+    return true;
+  }
 
   const syncProfile = useCallback(async (changes?: Changes) => {
     if (writing.current) return false;
@@ -188,13 +273,45 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }, [userId, syncProfile]);
 
   useEffect(() => {
-    if (!cloud) return;
+    const controller = new AbortController();
     let active = true;
     const check = async () => {
+      const url = new URL(location.href);
+      if (home) {
+        const result = url.searchParams.get("auth");
+        if (result && cloud) {
+          url.searchParams.delete("auth");
+          history.replaceState(history.state, "", url);
+          if (result === "signed-in") router.replace("/chat?auth=signed-in");
+          else if (Object.hasOwn(authMessages, result)) {
+            setNotice(authMessages[result]);
+            setPanel("login");
+          }
+        }
+        return;
+      }
+      const connection = await connectWorkspace(controller.signal, () => {
+        if (active) setPhase("warming");
+      });
+      if (!active) return;
+      if (connection !== "ready") {
+        setPhase(connection);
+        return;
+      }
+      if (!cloud) {
+        setPhase("ready");
+        return;
+      }
+      if (url.pathname === "/chat" && url.searchParams.get("guest") === "1") {
+        document.documentElement.dataset.ftGuest = "true";
+        setPublicOnly(true);
+        setPhase("ready");
+        return;
+      }
+      setPhase("identity");
       try {
         const { user: identity, expired } = await getIdentity();
         if (!active) return;
-        const url = new URL(location.href);
         const result = url.searchParams.get("auth");
         if (result) {
           url.searchParams.delete("auth");
@@ -214,17 +331,19 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         }
         if (active) setPhase("ready");
       } catch {
-        if (active) setPhase("offline");
+        if (active) setPhase(navigator.onLine ? "offline" : "disconnected");
       }
     };
     void check();
     return () => {
       active = false;
+      controller.abort();
+      delete document.documentElement.dataset.ftGuest;
     };
-  }, [syncProfile]);
+  }, [home, router, syncProfile]);
 
   useEffect(() => {
-    if (!cloud || phase !== "ready") return;
+    if (!cloud || phase !== "ready" || home || publicOnly) return;
     let active = true,
       checking = false;
     const reload = () => {
@@ -249,10 +368,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
             clearPrivateState();
             location.replace("/?auth=expired");
           } else reload();
-        } else if (next) await refreshAccount();
+        } else if (next && !writing.current) {
+          const requested = revision.current + 1;
+          const synced = await syncProfile();
+          if (!synced && active && revision.current === requested)
+            setPhase(navigator.onLine ? "offline" : "disconnected");
+        }
       } catch {
-        if (active)
-          setProblem("Mất kết nối. FinTrace sẽ đồng bộ lại khi có mạng.");
+        if (active && userId) setPhase(navigator.onLine ? "offline" : "disconnected");
       } finally {
         checking = false;
       }
@@ -266,21 +389,21 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     window.addEventListener("storage", changed);
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", show);
+    if (userId) window.addEventListener("focus", verify);
     window.addEventListener("online", verify);
     window.addEventListener("ft:unauthorized", verify);
     document.addEventListener("visibilitychange", verify);
-    const timer = window.setInterval(verify, 5 * 60 * 1000);
     return () => {
       active = false;
       window.removeEventListener("storage", changed);
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", show);
+      window.removeEventListener("focus", verify);
       window.removeEventListener("online", verify);
       window.removeEventListener("ft:unauthorized", verify);
       document.removeEventListener("visibilitychange", verify);
-      window.clearInterval(timer);
     };
-  }, [phase, userId, refreshAccount]);
+  }, [home, publicOnly, phase, userId, syncProfile]);
 
   useLayoutEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
@@ -340,16 +463,15 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }
 
   if (phase !== "ready") {
-    const retry = phase === "offline" || phase === "logout-error";
+    if (phase !== "logout" && phase !== "logout-error")
+      return <WorkspaceStart stage={phase} />;
+    const retry = phase === "logout-error";
     return (
       <main className="account-wait">
         <span className="account-dot" />
         <p role="status">
           {
             {
-              loading: "Đang kết nối FinTrace…",
-              offline:
-                "Không thể kết nối dịch vụ tài khoản. Kiểm tra mạng hoặc cấu hình đăng nhập.",
               logout: "Đang đăng xuất…",
               "logout-error":
                 "Chưa thể đăng xuất. Kiểm tra kết nối rồi thử lại.",
@@ -360,16 +482,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           <button
             type="button"
             className="primary"
-            onClick={() =>
-              phase === "offline" ? location.reload() : void logout()
-            }
+            onClick={() => void logout()}
           >
             Thử lại
-          </button>
-        )}
-        {phase === "offline" && user && (
-          <button type="button" onClick={logout}>
-            Đăng xuất
           </button>
         )}
       </main>
@@ -382,10 +497,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     <Context.Provider
       value={{
         mode,
+        publicOnly,
         userId,
         user,
         name,
-        usage: profile?.usage ?? null,
+        usage,
+        access,
+        openAccess,
+        allowAction,
         detail: prefs?.detail || "standard",
         reducedMotion: !!prefs?.reduced_motion,
         openLogin,
@@ -450,8 +569,16 @@ export function AccountButton({
   sidebar?: boolean;
   onOpen?: () => void;
 }) {
-  const { mode, user, name, openMenu, openLogin } = useAccount();
+  const { mode, user, name, openMenu, openLogin, publicOnly } = useAccount();
   if (mode === "local") return null;
+  if (publicOnly)
+    return (
+      <a href="/chat?auth=resume" className={"account-entry guest " + (sidebar ? "account-side" : "account-compact")}
+        aria-label="Đang xem demo công khai. Kết nối lại tài khoản">
+        {sidebar ? <Avatar /> : <LogIn size={17} />}
+        {sidebar ? <span><b>Chế độ khách</b><small>Kết nối lại tài khoản</small></span> : <span>Kết nối lại</span>}
+      </a>
+    );
   return (
     <button
       type="button"

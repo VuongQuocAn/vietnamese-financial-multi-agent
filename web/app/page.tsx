@@ -47,8 +47,8 @@ export default async function Home({
             liệu, thực hiện phép tính và dẫn bạn về đúng trang báo cáo.
           </p>
           <div className="hero-actions">
-            <Link className="primary" href="/chat">
-              Bắt đầu hỏi <ArrowRight size={19} />
+            <Link className="primary" href="/chat" prefetch={false}>
+              Khám phá demo <ArrowRight size={19} />
             </Link>
             <a className="watch" href="#demo">
               <Play size={15} /> Xem ví dụ
@@ -67,7 +67,7 @@ export default async function Home({
             <br /> trang báo cáo
           </h2>
           <p>{demoQuestion}</p>
-          <Link href="/chat?example=3" className="action-link">
+          <Link prefetch={false} href="/chat?example=3" className="action-link">
             Đưa câu hỏi vào hội thoại <ArrowRight size={17} />
           </Link>
         </div>
@@ -90,7 +90,7 @@ export default async function Home({
         <div className="ask-list">
           <h3>Thử một câu hỏi khác</h3>
           {prompts.map(([label, q], i) => (
-            <Link href={"/chat?example=" + i} key={label}>
+            <Link prefetch={false} href={"/chat?example=" + i} key={label}>
               <span>{label}</span>
               {q}
               <ArrowUpRight size={18} />
@@ -100,7 +100,7 @@ export default async function Home({
       </section>
       <footer>
         <Brand />
-        <Link href="/documents">
+        <Link href="/documents" prefetch={false}>
           <FileText size={16} /> Thư viện tài liệu
         </Link>
         <a href={repository} target="_blank" rel="noopener noreferrer">

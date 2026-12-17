@@ -257,7 +257,31 @@ def test_form_conflict_after_truncated_page_rotates_once(tmp_path, monkeypatch):
         jobs.close()
 
 
-@pytest.mark.parametrize("outcome", ["off", "quota", "success", "timeout", "checkpoint"])
+def test_cloud_restart_preserves_unknown_page(tmp_path):
+    store = DocumentStore(tmp_path / "state")
+    doc, _ = upload(tmp_path, store, 1)
+    store.personal = Mock()
+    store.public_store = SimpleNamespace(public_ids=set())
+    doc["stage"] = "processing"
+    doc["pages"] = [dict(pdf_page=1, state="extracting", sending=True)]
+    doc["job"] = dict(id=str(uuid4()), revision=1, started_at=dj.now(), phase="extraction")
+    doc["_attempts"][doc["job"]["id"]] = dict(key="test", revision=0)
+    store.save(doc)
+    worker = dj.DocumentJobs(store, workers=1)
+    try:
+        assert store.load(doc["id"])["stage"] == "paused" and not worker.queue
+        with pytest.raises(DocumentError):
+            worker.control(doc["id"], "reprocess")
+        worker.control(doc["id"], "resume")
+        assert wait_for(store, doc["id"], "failed")["pages"][0]["state"] == "uncertain"
+        store.personal.data.reserve.assert_not_called()
+    finally:
+        worker.close()
+
+
+@pytest.mark.parametrize(
+    "outcome", ["off", "quota", "success", "timeout", "checkpoint", "revoked", "rate_limit"]
+)
 def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome):
     store = DocumentStore(tmp_path / "state")
     doc, _ = upload(tmp_path, store, 2)
@@ -273,6 +297,8 @@ def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome
     store.public_store = SimpleNamespace(public_ids=set())
     if outcome == "quota":
         cloud.data.reserve.side_effect = HTTPException(429, "quota")
+    if outcome == "revoked":
+        cloud.data.authorize.side_effect = [None, HTTPException(403, "revoked")]
     if outcome == "checkpoint":
 
         def persist(identifier, metadata_only=False):
@@ -293,6 +319,8 @@ def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome
         calls.append(request.url.path)
         if outcome == "timeout" and len(calls) == 2:
             raise httpx.ReadTimeout("offline")
+        if outcome == "rate_limit" and len(calls) == 2:
+            return httpx.Response(429, json={})
         prediction = dict(
             company_name=None,
             reporting_year=None,
@@ -330,7 +358,12 @@ def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome
         result = wait_for(
             store,
             key,
-            {"success": "needs_confirmation", "timeout": "partial"}.get(outcome, "failed"),
+            {
+                "success": "needs_confirmation",
+                "timeout": "partial",
+                "rate_limit": "partial",
+                "revoked": "partial",
+            }.get(outcome, "failed"),
         )
         if outcome in ("off", "quota"):
             assert result["job"]["error"]["code"] == (
@@ -340,7 +373,11 @@ def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome
             assert cloud.data.reserve.called == (outcome == "quota")
         else:
             request, kind, count, amount = cloud.data.reserve.call_args.args
-            assert key in request and kind == "ocr" and count == 2 and amount > 0
+            assert key in request and kind == "ocr" and count == 2
+            assert amount == count * dj.MAX_TRIALS * dj.Luna.MAX_COST
+            if outcome != "checkpoint":
+                assert cloud.data.authorize.call_count == 2
+                cloud.data.authorize.assert_called_with("ocr", request)
             if outcome == "success":
                 cloud.data.settle.assert_called_once_with(
                     request, Decimal("0.000007"), tokens=30, units=2, status="completed"
@@ -351,7 +388,12 @@ def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome
                     for x in wait_for(store, key, "needs_confirmation")["pages"]
                 )
                 assert len(calls) == 2 and cloud.data.reserve.call_count == 1
-            elif outcome == "timeout":
+            elif outcome == "revoked":
+                assert len(calls) == 1
+                cloud.data.settle.assert_called_once_with(
+                    request, Decimal("0.0000035"), tokens=15, units=1, status="failed"
+                )
+            elif outcome in ("timeout", "rate_limit"):
                 assert [x["state"] for x in result["pages"]] == ["completed", "uncertain"]
                 cloud.data.settle.assert_called_once_with(
                     request, Decimal("0.0000035"), tokens=15, units=2, status="unknown"

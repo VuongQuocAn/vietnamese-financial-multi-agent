@@ -93,10 +93,16 @@ class Ledger:
             details = (usage or {}).get("input_tokens_details") or {}
             i = (usage or {}).get("input_tokens")
             o = (usage or {}).get("output_tokens")
-            c = details.get("cached_tokens", 0) or 0
-            if all(type(x) is int and x >= 0 for x in (i, o, c)) and c <= i:
-                usd = (i - c) * 100 + c * 10 + o * 500
-                usd += 25 * (details.get("cache_write_tokens", 0) or 0)
+            c = details.get("cached_tokens", 0) if isinstance(details, dict) else None
+            writes = details.get("cache_write_tokens", 0) if isinstance(details, dict) else None
+            if (
+                all(type(x) is int and x >= 0 for x in (i, o, c, writes))
+                and max(c, writes) <= i
+                and usage.get("total_tokens", i + o) == i + o
+            ):
+                usd = (i - c) * 100 + c * 10 + o * 500 + 25 * writes
+            else:
+                i = o = c = None
             self.db.execute(
                 """UPDATE calls SET status=?,input=?,output=?,cached=?,known=?,
             unknown=CASE WHEN ? IS NULL THEN reserved ELSE 0 END,reserved=0,elapsed_ms=?,result=?
@@ -176,6 +182,8 @@ class Luna:
     def read(
         self, digest, page, image, detail, schema, *, cancelled=lambda: False, before_send=None
     ):
+        if self.cloud and before_send is None:
+            raise OcrError("usage_unavailable")
         if (
             os.getenv("DACNTT_OCR_MODEL", MODEL) != MODEL
             or os.getenv("DACNTT_OCR_PROVIDER", "openai") != "openai"

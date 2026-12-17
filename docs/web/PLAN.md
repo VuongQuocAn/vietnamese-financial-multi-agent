@@ -21,8 +21,12 @@ Bản bàn giao ngày 17/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 | WEB-04A | Sửa độ chính xác của trích dẫn | DONE | WEB-04 |
 | [WEB-05A](WEB-05A.md) | Chuẩn bị dịch vụ cloud | DONE | WEB-04A và storage |
 | [WEB-05B](WEB-05B.md) · `7c3bd4c` | Account & Personal Workspace | DONE | WEB-05A |
-| [GITHUB-SYNC-03](GITHUB-SYNC-03.md) | Phát hành FinTrace trên main | REVIEW | WEB-05B |
-| WEB-06 | Free Public Demo Deployment | TODO | WEB-05B |
+| [GITHUB-SYNC-03](GITHUB-SYNC-03.md) | [Phát hành 5a2d2da](https://github.com/VuongQuocAn/vietnamese-financial-multi-agent/actions/runs/49977626314) | DONE | WEB-05B |
+| [WEB-05C](WEB-05C.md) | Admin Console, quyền AI, quota và ngân sách · local | DONE | GITHUB-SYNC-03 |
+| WEB-06 | Free Public Demo Deployment | TODO | WEB-05C |
+| [WEB-06A](WEB-06A.md) | Azure Container Apps Consumption, chi phí sau Student | DONE | GITHUB-SYNC-03 |
+| [WEB-06B](WEB-06B.md) | Docker Cloud, Guest độc lập, ACA, GHCR và giám sát | REVIEW | WEB-06A, WEB-06A.1 và WEB-05C |
+| [WEB-06C](WEB-06C.md) | Phát hành công khai Azure Container Apps | IN_PROGRESS | WEB-06B |
 
 Lịch trên là kế hoạch. Chỉ thực thi Goal đang được giao. Tài liệu này không cấp quyền chi tiền, push, merge hoặc mở dịch vụ ra Internet.
 
@@ -99,9 +103,13 @@ Kiểm kê, chọn và kiểm thử skill, khôi phục ngữ cảnh độc lậ
 
 Google PKCE, Guest, lịch sử cá nhân, PDF, OCR, EF-EG, phản hồi và quota đã được kiểm tra trên loopback với Supabase thật. Giữ Docker Local độc lập. Chưa deploy. Xem [bằng chứng và cách chạy](WEB-05B.md).
 
+### WEB-05C · Quản trị FinTrace
+
+[WEB-05C](WEB-05C.md) đã triển khai trên nhánh riêng và kiểm tra với Supabase Free. Owner điều khiển quyền và ngân sách qua `/admin`. Sau bàn giao chỉ Owner có quyền, AI trả phí tắt cả ở máy chủ và trong ứng dụng. Chưa phát hành lên main.
+
 ### WEB-06 · Free Public Demo Deployment
 
-Đánh giá lại hosting miễn phí vì tài khoản hiện tại chưa đủ điều kiện tạo Docker Space CPU Basic mới. Xác minh lại chi phí và hạn mức trước khi lựa chọn. Kiểm tra quyền truy cập dữ liệu, giới hạn sử dụng, khởi động và phục hồi. Chỉ công khai khi Owner cho phép. Chưa triển khai.
+[WEB-06A](WEB-06A.md) đã đánh giá Azure Container Apps Consumption. Checkpoint WEB-06A.1 ghi nhận provider đã đăng ký và có quota môi trường. Còn phải xác nhận năng lực cấp phát thực tế khi được phép. [WEB-06B](WEB-06B.md) đã kiểm tra Docker và chuẩn bị [hướng dẫn WEB-06C](../../infra/aca/README.md). Chờ nghiệm thu. Chưa publish hoặc triển khai.
 
 ## 5. Bàn giao cuối mỗi Goal
 

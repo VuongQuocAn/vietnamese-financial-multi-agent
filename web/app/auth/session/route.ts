@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { accountServer, failed } from "@/lib/account-server";
+import { accountServer, failed, invalidSession } from "@/lib/account-server";
 
 export async function GET(request: NextRequest) {
   const client = accountServer(request);
@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
       data: { user },
       error,
     } = await client.auth.getUser();
-    if (error && (!error.status || error.status >= 500 || error.status === 429))
+    if (error && !invalidSession(error))
       return failed();
     if (!user) return client.finish(failed(401), true);
     const { avatar_url, full_name } = user.user_metadata;

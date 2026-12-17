@@ -1,3 +1,5 @@
+import { apiUrl } from "./documents";
+
 export type ReportPin = { document: string; attempt: string; filing: string };
 export type Citation = {
   location?: import("@/lib/evidence").PdfLocation | null;
@@ -39,6 +41,7 @@ export type Proof = {
   unit: string;
 };
 export type Result = {
+  billing_unknown?: boolean;
   runner?: "hybrid" | "langgraph";
   replay_of?: string;
   detail?: string;
@@ -107,6 +110,7 @@ export type Feedback = {
   comment?: string;
 };
 export type Run = {
+  scope?: "personal" | "public";
   feedback?: Feedback | null;
   deleted_documents?: string[];
   client_key?: string;
@@ -159,7 +163,7 @@ export type FlowEvent = {
   time: number;
 };
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(apiUrl(path), {
     cache: "no-store",
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },

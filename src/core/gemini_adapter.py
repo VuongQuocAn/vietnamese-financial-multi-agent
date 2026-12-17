@@ -1,13 +1,13 @@
 """Gemini Developer API transport; không retry/key rotation hoặc tin schema attestations."""
 
+from __future__ import annotations
+
 import base64
 import math
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
-from google import genai
-from google.genai import errors, types
 
 from .llm_contracts import (
     Cost,
@@ -23,6 +23,9 @@ from .llm_contracts import (
     parse_llm_request,
 )
 from .llm_schema_validation import LocalSchemaRegistry
+
+if TYPE_CHECKING:
+    from google.genai import types
 
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_PROVIDER = "gemini"
@@ -60,7 +63,10 @@ class GeminiAdapter:
     @classmethod
     def from_environment(
         cls, *, schema_registry: LocalSchemaRegistry | None = None
-    ) -> "GeminiAdapter":
+    ) -> GeminiAdapter:
+        from google import genai
+        from google.genai import types
+
         key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not key:
             raise ValueError("GEMINI_API_KEY is required")
@@ -80,6 +86,8 @@ class GeminiAdapter:
     def _config(
         self, request: LLMRequest
     ) -> tuple[list[types.Content], types.GenerateContentConfig]:
+        from google.genai import types
+
         if request.model.provider != GEMINI_PROVIDER:
             raise ValueError("Unsupported provider")
         generation = request.generation.export()
@@ -139,6 +147,8 @@ class GeminiAdapter:
         return contents, types.GenerateContentConfig(**config)
 
     def __call__(self, request: LLMRequest) -> LLMResponse:
+        from google.genai import errors
+
         request = parse_llm_request(request)
         base = _base(request)
         try:
@@ -194,6 +204,8 @@ class GeminiAdapter:
     def _map_response(
         request: LLMRequest, raw: types.GenerateContentResponse, base: dict
     ) -> LLMResponse:
+        from google.genai import types
+
         if not isinstance(raw, types.GenerateContentResponse):
             raise ValueError("Invalid SDK response")
         usage = raw.usage_metadata

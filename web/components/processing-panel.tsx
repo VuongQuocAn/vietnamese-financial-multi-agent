@@ -1,4 +1,5 @@
 "use client";
+import { apiUrl } from "@/lib/documents";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -82,10 +83,12 @@ function PagePreview({
   page,
   id,
   live,
+  preview,
 }: {
   page: ProcessingPage;
   id: string;
   live: boolean;
+  preview: boolean;
 }) {
   const failed = page.state === "failed" || page.state === "uncertain";
   const done = page.state === "completed" || page.state === "cached";
@@ -106,17 +109,19 @@ function PagePreview({
       >
         <div className="page-thumbnail">
           <FileText size={22} aria-hidden />
-          <Image
-            unoptimized
-            alt=""
-            src={`/api/documents/${id}/pages/${page.pdf_page}/thumbnail`}
-            width={100}
-            height={140}
-            loading="lazy"
-            onError={(e) => {
-              e.currentTarget.hidden = true;
-            }}
-          />
+          {preview && (
+            <Image
+              unoptimized
+              alt=""
+              src={apiUrl(`/documents/${id}/pages/${page.pdf_page}/thumbnail`)}
+              width={100}
+              height={140}
+              loading="lazy"
+              onError={(e) => {
+                e.currentTarget.hidden = true;
+              }}
+            />
+          )}
         </div>
         <strong>Trang {page.pdf_page}</strong>
         <span>
@@ -139,7 +144,7 @@ export function ProcessingPanel({
   session?: string;
   onChange: () => void;
 }) {
-  const { mode } = useAccount();
+  const { mode, allowAction } = useAccount();
   const editable = canEditDocument(mode, doc);
   const { id, pages = [], stage, job } = doc;
   const busy = active(doc);
@@ -172,6 +177,11 @@ export function ProcessingPanel({
   const uncertain = issues.some((p) => p.state === "uncertain");
   async function run(action: Action, page?: ProcessingPage) {
     if (lock.current || mode === "guest" || (!editable && action !== "attach"))
+      return;
+    if (
+      ["retry", "resume", "reprocess"].includes(action) &&
+      !allowAction("ocr")
+    )
       return;
     if (action === "cancel" && !confirm("Huỷ xử lý báo cáo này?")) return;
     if (
@@ -381,7 +391,13 @@ export function ProcessingPanel({
           )}
           <ol className="page-previews" aria-label="Các trang của báo cáo">
             {visible.map((p) => (
-              <PagePreview key={p.pdf_page} page={p} id={id} live={busy} />
+              <PagePreview
+                key={p.pdf_page}
+                page={p}
+                id={id}
+                live={busy}
+                preview={editable}
+              />
             ))}
           </ol>
           {warnings.length > 0 && (

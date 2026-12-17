@@ -69,3 +69,21 @@ Gắn nguồn trực tiếp trước Verifier. Cần duy nhất một tọa đ�
 ## 17/12/2026 · DACNTT-GITHUB-SYNC-03
 
 Giữ nguyên chuỗi từ SYNC-02 qua WEB-05B bằng fast-forward. Compose là cách chạy Local. Cloud dùng hai môi trường tách biệt vì Next cần cấu hình công khai khi build, còn FastAPI giữ khóa đặc quyền. Giữ nguyên thuật toán và migration. Đối chiếu [checkpoint phát hành](GITHUB-SYNC-03.md) và kết quả CI theo SHA.
+
+## 17/12/2026 · WEB-06A
+
+Đề xuất hai Container App Consumption trong cùng môi trường, Next HTTPS công khai và một FastAPI nội bộ. Portfolio dùng min 0 cho Guest, khóa job dài. Demo Day giữ backend min 1 khi có tác vụ. Ưu tiên East Asia sau khi xác nhận quota môi trường và core. Không thay đổi Azure hay runtime. Xem [kiểm tra, chi phí và điều kiện triển khai](WEB-06A.md).
+
+## 17/12/2026 · WEB-05C
+
+Owner cố định bằng UUID đã xác minh ngoài migration. Không có API đổi Owner. Phân tách quyền QA và OCR, quyền đọc tài liệu cũ vẫn còn sau thu hồi. Thay ba biến quota cá nhân bằng cấu hình trong DB. Giữ công tắc bắt buộc của deployment và trần ngân sách tháng. Admin không được truy xuất nội dung riêng từ bảng quản trị.
+
+Giữ chỗ và đối soát bằng ledger WEB-05B. Khóa giao dịch chung bảo vệ cả hai nhóm ngân sách và tổng. Xác minh lại trước mỗi lần gọi model. Giữ phí chưa rõ tới khi đối soát. Dừng khẩn cấp đổi phiên bản để chặn tab cũ bật lại AI. Xem [ma trận, cấu hình, kiểm thử và rollback](WEB-05C.md).
+
+## 17/12/2026 · WEB-06B
+
+Chọn Next standalone, FastAPI Cloud cài tối thiểu và thư viện mẫu đã kiểm SHA trong image riêng. Landing không gọi phiên hoặc API. Chỉ chờ có giới hạn khi mở workspace, cho xem công khai chủ động nếu dịch vụ cá nhân gián đoạn. Portfolio khóa tác vụ dài. DemoDay dùng một replica thường trực và hai chốt AI độc lập. Bicep có một bộ tham số dùng chung cho PowerShell và Actions thủ công. Owner duyệt quyền phân phối, GHCR private và mở HTTPS sau kiểm tra. Xem [bằng chứng và giới hạn](WEB-06B.md).
+
+## 17/12/2026 · WEB-06C
+
+Tạo môi trường riêng trước khi cấp app. Giới hạn danh tính liên kết GitHub ở production và quyền ghi app trong nhóm FinTrace. Kiểm tra cả hai package private trước khi đẩy dữ liệu. Cloud dùng nguồn HNX theo yêu cầu và kiểm tra SHA trước khi chuyển cho trình xem, không phân phối lại PDF trong image. Giữ Local và thuật toán nghiên cứu.

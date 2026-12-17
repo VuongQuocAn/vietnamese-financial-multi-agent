@@ -1,3 +1,4 @@
+import { apiUrl } from "@/lib/documents";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { api, type Run, type Session, type FlowEvent } from "@/lib/api";
 import { useAccount } from "@/components/account";
@@ -16,7 +17,16 @@ async function finishedRun(id: string) {
 }
 
 export function useChat() {
-  const { mode, userId, usage, openLogin, refreshAccount } = useAccount();
+  const {
+    mode,
+    userId,
+    usage,
+    access,
+    allowAction,
+    openAccess,
+    openLogin,
+    refreshAccount,
+  } = useAccount();
   const prefix =
     mode === "local" ? "" : "ft-account:" + (userId ?? "guest") + ":";
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -137,11 +147,12 @@ export function useChat() {
         }
         const id =
           params.get("session") || localStorage.getItem(prefix + "eo-session");
+        const sample = rows.find((s) => s.scope === "public");
         const found =
-          rows.find((s) => s.id === id) ??
-          (mode === "guest"
-            ? rows.find((s) => s.scope === "public")
-            : undefined);
+          mode === "user" && params.get("demo") === "1"
+            ? sample
+            : (rows.find((s) => s.id === id) ??
+              (mode === "guest" ? sample : undefined));
         if (found) {
           const target = params.get("run") || undefined;
           if (target) initialRun.current = target;
@@ -163,7 +174,7 @@ export function useChat() {
   }, [pickSession, prefix, mode]);
   useEffect(() => {
     if (!selected) return;
-    const source = new EventSource(`/api/runs/${selected}/events`);
+    const source = new EventSource(apiUrl(`/runs/${selected}/events`));
     let live = true;
     source.onopen = () => {
       if (live) setConnected(true);
@@ -227,7 +238,7 @@ export function useChat() {
   useEffect(() => {
     if (!backgroundRun) return;
     let live = true;
-    const source = new EventSource(`/api/runs/${backgroundRun}/events`);
+    const source = new EventSource(apiUrl(`/runs/${backgroundRun}/events`));
     source.addEventListener("finished", () => {
       source.close();
       finishedRun(backgroundRun)
@@ -350,26 +361,37 @@ export function useChat() {
       setSending(false);
     }
   }
-  const qaNotice = !usage
-    ? ""
-    : !usage.ai_enabled
-      ? "Dịch vụ AI đang tạm dừng."
-      : usage.qa_used >= usage.qa_limit
-        ? "Đã hết lượt hỏi AI hôm nay."
-        : "";
-  const fileLimit = !!usage && usage.documents >= usage.document_limit;
+  const qaNotice =
+    !usage || !access?.qa
+      ? ""
+      : !access.qa_enabled
+        ? "Hỏi đáp trực tiếp đang tạm dừng."
+        : usage.qa_used >= usage.qa_limit
+          ? "Đã hết lượt hỏi AI hôm nay."
+          : "";
+  const fileLimit =
+    !!access?.ocr && !!usage && usage.documents >= usage.document_limit;
   const hasQuestion = !!question.trim();
   const canSend =
     !readOnly &&
     !loading &&
     !busy &&
     !sending &&
-    (hasQuestion || files.length > 0) &&
-    !(hasQuestion && qaNotice) &&
-    !(files.length && fileLimit);
+    (hasQuestion || files.length > 0);
   async function send(e: React.FormEvent) {
     e.preventDefault();
     if (!canSend || submitLock.current) return;
+    if (hasQuestion && !allowAction("qa")) return;
+    if (files.length && !allowAction("upload")) return;
+    if (
+      files.length &&
+      access &&
+      usage &&
+      files.length > usage.document_limit - usage.documents
+    ) {
+      setError("Số tệp đã chọn vượt quá số chỗ trống trong thư viện.");
+      return;
+    }
     submitLock.current = true;
     setSending(true);
     setError("");
@@ -404,6 +426,7 @@ export function useChat() {
           if (!mounted.current) return;
           if (response.status === 401)
             window.dispatchEvent(new Event("ft:unauthorized"));
+          if (response.status === 403 && mode === "user") openAccess();
           const uploaded = await response.json().catch(() => ({}));
           if (!response.ok)
             throw Error(
