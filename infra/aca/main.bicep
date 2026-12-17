@@ -35,8 +35,8 @@ var apps = [
     image: apiImage
     port: 8000
     health: '/api/health'
-    cpu: demo ? '1.5' : '0.75'
-    memory: demo ? '3Gi' : '1.5Gi'
+    cpu: '1.5'
+    memory: '3Gi'
   }
   {
     name: 'fintrace-web${suffix}'
