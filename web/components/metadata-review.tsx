@@ -48,7 +48,7 @@ export function MetadataReview({
   session?: string;
 }) {
   const [doc, setDoc] = useState<Document | null>(null);
-  const { mode, allowAction } = useAccount();
+  const { mode, allowAction, refreshAccount } = useAccount();
   const editable = canEditDocument(mode, doc);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -58,6 +58,7 @@ export function MetadataReview({
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
+    let wasActive = false;
     async function load() {
       try {
         const value = await api<Document>(
@@ -67,7 +68,12 @@ export function MetadataReview({
         setDoc(value);
         setError("");
         failures = 0;
-        if (active(value)) timer = setTimeout(load, value.stage ? 1000 : 2000);
+        if (active(value)) {
+          wasActive = true;
+          timer = setTimeout(load, value.stage ? 1000 : 2000);
+        } else if (wasActive && value.scope === "personal") {
+          void refreshAccount();
+        }
       } catch (e) {
         if (cancelled) return;
         setError((e as Error).message);
@@ -81,7 +87,7 @@ export function MetadataReview({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [id, reload]);
+  }, [id, reload, refreshAccount]);
 
   async function retry(operation: "preflight" | "extract" = "preflight") {
     if (!doc || !editable || retrying || !allowAction("ocr")) return;

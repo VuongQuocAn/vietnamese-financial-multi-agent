@@ -81,3 +81,22 @@ def test_quota_no_duplicate_and_private_errors(account):
         account.usage()
     assert err.value.status_code == 503
     assert "private" not in str(err.value)
+
+
+def test_access_requires_deployment_and_unknown_page_is_not_retried(account):
+    def handler(request):
+        if request.url.path.endswith("fintrace_access"):
+            return httpx.Response(200, json=dict(admin=True, ocr_enabled=True, qa_enabled=True))
+        return httpx.Response(200, json="unknown")
+
+    account.client = httpx.Client(
+        base_url="https://example.test", transport=httpx.MockTransport(handler)
+    )
+    account.enabled = False
+    access = account.access()
+    assert access["admin"] and not access["ocr_enabled"] and not access["qa_enabled"]
+    assert access["ocr_max_usd_per_request"] == 0.014
+    account.enabled = True
+    with pytest.raises(HTTPException) as exc:
+        account.reserve("test", "ocr", 1, Decimal("0.014"))
+    assert exc.value.status_code == 409

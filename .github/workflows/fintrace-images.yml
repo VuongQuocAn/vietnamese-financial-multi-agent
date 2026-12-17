@@ -78,6 +78,23 @@ jobs:
           done
           docker exec api python -c 'import httpx; c=httpx.Client(base_url="http://127.0.0.1:8000"); assert len(c.get("/api/documents").json()["items"])==7 and c.post("/api/sessions").status_code==401'
           docker exec web node -e 'fetch("http://127.0.0.1:3000/readyz").then(r=>{if(!r.ok)process.exit(1)})'
+      - name: Smoke Docker Local without Supabase or paid AI
+        run: |
+          set -euo pipefail
+          export COMPOSE_PROJECT_NAME=fintrace-local-smoke
+          trap 'docker compose down --volumes' EXIT
+          docker compose up --build --wait --wait-timeout 780
+          python - <<'PY'
+          import json, urllib.request
+          base = "http://127.0.0.1:3080/api/"
+          def api(path, data=None):
+              return json.load(urllib.request.urlopen(base + path, data=data, timeout=20))
+          assert api("health")["status"] == "ready"
+          assert len(api("documents")["items"]) == 7
+          demo = api("sessions")[0]["id"]
+          assert len(api("sessions/" + demo + "/runs")) == 5
+          assert api("sessions", b"")["id"] != demo
+          PY
       - name: Publish private SHA tags
         if: inputs.publish && inputs.private_confirmed
         env:

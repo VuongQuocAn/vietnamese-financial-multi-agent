@@ -27,6 +27,7 @@ export type Suggestion = {
 };
 export type Job = {
   stop_requested?: "pause" | "cancel";
+  vision_pages?: number;
   id: string;
   operation: "preflight" | "extract";
   phase: string;
@@ -51,6 +52,7 @@ export type Job = {
   };
 };
 export type ProcessingPage = {
+  sending?: boolean;
   warnings?: string[];
   pdf_page: number;
   state: string;
@@ -145,7 +147,7 @@ export function active(doc: Status) {
 const phaseLabels: Record<string, string> = {
   inspection: "Đang kiểm tra PDF",
   metadata: "Đang nhận diện thông tin",
-  extraction: "Đang trích xuất dữ liệu",
+  extraction: "Đang đọc các trang PDF",
   validation: "Đang kiểm tra dữ liệu",
   canonical: "Đang chuẩn hoá bằng chứng",
   graph: "Đang dựng đồ thị bằng chứng",
@@ -154,12 +156,18 @@ const phaseLabels: Record<string, string> = {
 };
 export function processingLabel(doc: Document) {
   const state = documentState(doc);
+  if (state === "processing" && doc.job?.phase === "extraction" && doc.job.vision_pages)
+    return "Đang OCR các trang scan";
   return (
     (active(doc) && phaseLabels[doc.job?.phase || ""]) ||
     stateLabels[state] ||
     state
   );
 }
+export function pendingCharge(page: ProcessingPage) {
+  return page.state === "uncertain" || page.sending === true;
+}
+
 export function workingPage(page: ProcessingPage) {
   return ["rendering", "extracting", "validating"].includes(page.state);
 }

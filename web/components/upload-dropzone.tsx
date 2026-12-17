@@ -54,6 +54,8 @@ export function UploadDropzone() {
   const { mode, access, usage, allowAction, openAccess, refreshAccount } =
     useAccount();
   const full = access?.ocr && usage && usage.documents >= usage.document_limit;
+  const remaining = usage ? Math.max(0, usage.ocr_limit - usage.ocr_used) : 0;
+  const paused = access?.ocr && (!access.ocr_enabled || !remaining);
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const request = useRef<XMLHttpRequest | null>(null);
@@ -168,25 +170,37 @@ export function UploadDropzone() {
             "Cần quyền PDF và OCR để thêm tài liệu. Bấm “Chọn tệp PDF” để xem quyền truy cập."
           ) : full ? (
             "Xóa bớt tài liệu cá nhân để thêm PDF mới. Bạn vẫn có thể mở tài liệu đã lưu."
+          ) : paused ? (
+            remaining
+              ? "Tải lên và OCR đang tạm dừng. Bạn vẫn có thể xem tài liệu đã lưu."
+              : "Đã hết hạn mức trang OCR tháng này. Mở mức sử dụng để xem ngày cấp lại."
           ) : file ? (
             <>
               {file.name} · {(file.size / 1024 / 1024).toFixed(2)} MiB
               <br />
               {mode === "user"
-                ? access?.ocr_enabled
-                  ? "Nhà cung cấp AI có thể xử lý các trang PDF cần OCR."
-                  : "OCR đang tạm dừng. Nên dùng PDF có văn bản."
+                ? "FinTrace gửi trang cần OCR đến OpenAI. Trang có bản lưu hợp lệ được dùng lại."
                 : "Trang cần OCR sẽ được gửi tới OpenAI và có thể phát sinh phí."}
             </>
           ) : access ? (
-            `Kéo thả PDF tối đa ${access.pdf_mb} MiB vào đây. ` +
-            (access.ocr_enabled
-              ? "Nhà cung cấp AI có thể xử lý các trang cần OCR."
-              : "OCR đang tạm dừng. Nên dùng PDF có văn bản.")
+            `Kéo thả PDF tối đa ${access.pdf_mb} MiB. Các trang cần OCR sẽ được gửi tới OpenAI.`
           ) : (
             "Kéo thả một tệp PDF vào đây. FinTrace tự đọc từng trang và chuẩn bị dữ liệu hỏi đáp."
           )}
         </p>
+        {mode === "user" && access?.ocr && usage && (
+          <p className="muted">
+            OCR {access.ocr_enabled ? "đã bật" : "tạm dừng"} · Còn {remaining}/{usage.ocr_limit} trang tháng này
+            {" · "}{usage.documents}/{usage.document_limit} PDF đã lưu
+            {file && !paused && !!access.ocr_max_usd_per_request && (
+              <>
+                <br />
+                Mỗi lần gọi OCR giữ trước tối đa {access.ocr_max_usd_per_request.toLocaleString("vi-VN")} USD.
+                Tổng phí tùy số trang cần OCR và số lần thử.
+              </>
+            )}
+          </p>
+        )}
         {uploading && (
           <div className="upload-progress" role="status">
             <progress
@@ -249,7 +263,7 @@ export function UploadDropzone() {
           aria-describedby="upload-note"
         >
           <Plus size={18} aria-hidden="true" />{" "}
-          {full ? "Mức sử dụng" : "Chọn tệp PDF"}
+          {full || paused ? "Mức sử dụng" : "Chọn tệp PDF"}
         </button>
       )}
     </section>

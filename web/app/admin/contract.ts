@@ -20,6 +20,10 @@ export type Settings = Policy & {
   version: number;
   enabled: boolean;
   public_paused: boolean;
+  owner_qa_limit: number;
+  owner_ocr_limit: number;
+  owner_document_limit: number;
+  owner_pdf_mb: number;
   public_daily: number;
   public_monthly: number;
   owner_daily: number;
@@ -27,6 +31,24 @@ export type Settings = Policy & {
   total_daily: number;
   total_monthly: number;
 };
+
+export const modeLabels = {
+  off: "Tắt toàn bộ AI",
+  owner: "Chỉ Owner",
+  approved: "Owner và người được duyệt",
+};
+
+export function aiMode(settings: Pick<Settings, "enabled" | "public_paused">) {
+  if (!settings.enabled) return "off";
+  return settings.public_paused ? "owner" : "approved";
+}
+
+export function modeSettings(mode: FormDataEntryValue | null) {
+  return {
+    enabled: mode === "owner" || mode === "approved",
+    public_paused: mode !== "approved",
+  };
+}
 
 export type Member = {
   id: string;
@@ -92,6 +114,11 @@ export type Data = {
     today_usd: number;
     month_usd: number;
     reserved_usd: number;
+    held_usd: number;
+    unknown_usd: number;
+    available_usd: number;
+    owner_available_usd: number;
+    public_available_usd: number;
     owner_reserved_usd: number;
     public_reserved_usd: number;
     public_day_usd: number;
@@ -102,6 +129,12 @@ export type Data = {
   deployment_enabled: boolean;
   deployment_monthly: number;
   key_ready: boolean;
+  jobs_enabled: boolean;
+  qa_model: string;
+  qa_models: string[];
+  ocr_model: string;
+  qa_ready: boolean;
+  ocr_ready: boolean;
 };
 
 export type DialogState =

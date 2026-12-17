@@ -144,13 +144,17 @@ def native_prediction(info):
 BUSY = {"queued", "processing", "indexing"}
 RETRYABLE = {"connect", "rate_limit", "truncated", "invalid_output", "quality"}
 MAX_TRIALS = 3
+# All personal workspaces share the same Cloud replica and its raster memory budget.
+CLOUD_PAGE_LIMIT = 4
+CLOUD_PAGE_SLOTS = threading.BoundedSemaphore(CLOUD_PAGE_LIMIT)
 CLOUD_ERRORS = {
     "ai_disabled": "OCR có phí đang tắt. Bạn vẫn có thể dùng PDF có lớp văn bản.",
-    "ocr_limit": "Không đủ hạn mức OCR hoặc ngân sách cho tài liệu này, hoặc đang có tác vụ OCR.",
+    "ocr_limit": "Đã tạm dừng. Kiểm tra hạn mức trang, ngân sách hoặc tác vụ OCR đang chạy.",
     "usage_unavailable": "Chưa thể đồng bộ hạn mức hoặc dữ liệu. Hãy thử lại sau.",
-    "unknown_cost": "Chưa xác định được chi phí OCR. Hãy kiểm tra trước khi thử lại từng trang.",
+    "unknown_cost": "Có trang chưa rõ chi phí OCR. Tạm khóa gửi lại trang này để đối soát.",
 }
 STOP_CODES = {
+    "ocr_limit",
     "ai_disabled",
     "unknown_cost",
     "usage_unavailable",
@@ -227,6 +231,8 @@ class DocumentJobs:
             raise ValueError("DACNTT_OCR_CONCURRENCY must be 1..12")
         self.publish = publish
         self.personal = getattr(store, "personal", None)
+        if self.personal:
+            self.workers = min(CLOUD_PAGE_LIMIT, self.workers)
         self.api = Luna(store.root, cloud=self.personal is not None)
         self.wake = threading.Event()
         self.stop = threading.Event()
@@ -290,7 +296,7 @@ class DocumentJobs:
             error=dict(
                 code=error,
                 message=CLOUD_ERRORS.get(error, "Chưa xử lý xong tài liệu."),
-                retryable=True,
+                retryable=not self.personal or error != "unknown_cost",
             )
             if error
             else None,
@@ -298,7 +304,12 @@ class DocumentJobs:
         if phase:
             job["phase"] = phase
         job["page_errors"] = [
-            dict(pdf_page=p["pdf_page"], code=p["error"], phase="extraction", retryable=True)
+            dict(
+                pdf_page=p["pdf_page"],
+                code=p["error"],
+                phase="extraction",
+                retryable=not self.personal or not p.get("sending"),
+            )
             for p in doc["pages"]
             if p.get("error")
         ]
@@ -341,7 +352,11 @@ class DocumentJobs:
             if doc.get("stage") in BUSY:
                 fail(409, "job_active", "Đang xử lý tài liệu.")
             if any(p.get("sending") or p["state"] == "uncertain" for p in doc.get("pages", [])):
-                fail(409, "unknown_cost", "Cần xác nhận thử lại từng trang có phí chưa rõ.")
+                fail(
+                    409,
+                    "unknown_cost",
+                    "Có trang chưa rõ chi phí. Hãy kiểm tra trước khi tiếp tục.",
+                )
             if doc.get("qa_ready") and operation != "reprocess":
                 return doc["job"], 200
             if not doc.get("stage") and doc.get("latest_result") and operation != "reprocess":
@@ -397,7 +412,11 @@ class DocumentJobs:
                 self.submit(identifier, doc["metadata_revision"], str(uuid4()))
             elif action == "reprocess":
                 if any(p.get("sending") for p in doc.get("pages", [])):
-                    fail(409, "unknown_cost", "Xác nhận thử lại từng trang bị gián đoạn trước.")
+                    fail(
+                        409,
+                        "unknown_cost",
+                        "Có trang chưa rõ chi phí. Hãy kiểm tra trước khi tiếp tục.",
+                    )
                 self.submit(identifier, doc["metadata_revision"], str(uuid4()), "reprocess")
             else:
                 if not stage or stage in BUSY | {"ready", "needs_confirmation"}:
@@ -408,6 +427,8 @@ class DocumentJobs:
                     item = doc["pages"][page - 1]
                     if action != "retry" or item["state"] not in ("failed", "uncertain"):
                         fail(409, "invalid_page", "Chỉ thử lại trang có lỗi.")
+                    if self.personal and (item["state"] == "uncertain" or item.get("sending")):
+                        fail(409, "unknown_cost", CLOUD_ERRORS["unknown_cost"])
                     if item.get("error") == "cache_invalid":
                         bad = safe_path(
                             self.store.directory(identifier), "pages", STRATEGY, f"{page}.json"
@@ -473,38 +494,83 @@ class DocumentJobs:
         def stopped():
             return self.control_flag.is_set() or self.stop.is_set()
 
-        request = None
         deferred = []
-        paid_pages = 0
+        sending = {}
+        paid = False
+        error = None
+
+        def reserve(number, call):
+            if not paid or not self.personal.enabled:
+                raise OcrError("ai_disabled")
+            if blocked.is_set() or stopped():
+                raise OcrError("provider_paused")
+            # A fresh reservation for each actual HTTP send, including every retry.
+            request = f"ocr:{identifier}:{number}:{uuid4()}"
+            ceiling, *_ = self.api.ledger.request_usage(call)
+            data = self.personal.data
+            try:
+                reserved = data.reserve(request, "ocr", 1, ceiling, budget=self.personal.budget)
+            except HTTPException as exc:
+                code = {409: "unknown_cost", 429: "ocr_limit"}.get(exc.status_code)
+                raise OcrError(code or "usage_unavailable") from None
+            if not reserved:
+                raise OcrError("usage_unavailable")
+            sending[number] = (request, call)
+            self.personal.snapshot(identifier, metadata_only=True)
+            if blocked.is_set() or stopped():
+                raise OcrError("provider_paused")
+            data.authorize("ocr", request)
+
+        def settle(number, completed):
+            request, call = sending.pop(number)
+            _, cost, tokens, sent = self.api.ledger.request_usage(call)
+            status = "completed" if completed else "failed" if sent else "cancelled"
+            if cost is None:
+                status = "unknown"
+            if not self.personal.data.settle(
+                request, cost, status=status, tokens=tokens, units=int(sent)
+            ):
+                raise OcrError("usage_unavailable")
 
         def update(number, **fields):
-            nonlocal paid_pages
             with store.lock:
                 current = store.load(identifier)
                 if current["job"]["id"] != attempt:
                     raise OcrError("cancelled")
                 current["pages"][number - 1].update(fields)
                 self._state(current, current["stage"])
-                if self.personal and "request" in fields:
-                    try:
-                        if not self.personal.enabled or not request:
-                            raise OcrError("ai_disabled")
-                        self.personal.snapshot(identifier, metadata_only=True)
-                        if blocked.is_set() or stopped():
-                            raise OcrError("provider_paused")
-                        self.personal.data.authorize("ocr", request)
-                    except OcrError:
-                        raise
-                    except Exception:
-                        raise OcrError("usage_unavailable") from None
-                elif request and fields.get("state") == "completed":
-                    paid_pages += 1
-                    if paid_pages % 5 == 0 and paid_pages < len(deferred):
-                        self.personal.snapshot(identifier)
+                if not self.personal:
+                    return
+                try:
+                    if "request" in fields:
+                        reserve(number, fields["request"])
+                    elif number in sending and fields.get("state") in {
+                        "completed",
+                        "failed",
+                        "retry",
+                        "uncertain",
+                    }:
+                        completed = fields["state"] == "completed"
+                        # Persist the validated cache before marking the page billable as complete.
+                        # A crash before settlement leaves a retained reservation, never a resend.
+                        if completed:
+                            self.personal.snapshot(identifier)
+                        settle(number, completed)
+                except OcrError:
+                    raise
+                except Exception:
+                    raise OcrError("usage_unavailable") from None
 
         def page_work(row):
+            nonlocal error
             n = row["pdf_page"]
+            if self.personal:
+                while not CLOUD_PAGE_SLOTS.acquire(timeout=0.2):
+                    if stopped() or blocked.is_set():
+                        return None
             try:
+                if self.personal and (stopped() or blocked.is_set()):
+                    return None
                 return self._extract(
                     path,
                     cache,
@@ -515,13 +581,15 @@ class DocumentJobs:
                     stopped,
                     blocked,
                     job.get("recheck", False) and not self.personal,
-                    defer_vision=self.personal is not None and not request,
+                    defer_vision=self.personal is not None and not paid,
                 )
             except OcrError as exc:
                 if exc.code == "needs_vision":
                     deferred.append(row)
                     return None
                 if exc.code in STOP_CODES:
+                    if self.personal and not error:
+                        error = exc.code
                     blocked.set()
                 if exc.code in ("timeout", "network", "unknown_cost"):
                     update(n, state="uncertain", error=exc.code, sending=True)
@@ -535,6 +603,9 @@ class DocumentJobs:
                     error=type(exc).__name__,
                     sending=pending_call,
                 )
+            finally:
+                if self.personal:
+                    CLOUD_PAGE_SLOTS.release()
             return None
 
         pages = {}
@@ -543,7 +614,11 @@ class DocumentJobs:
             pending = iter(rows)
             futures = {}
             while True:
-                while len(futures) < self.workers and not stopped():
+                while (
+                    len(futures) < self.workers
+                    and not stopped()
+                    and not (paid and blocked.is_set())
+                ):
                     row = next(pending, None)
                     if row is None:
                         break
@@ -562,47 +637,17 @@ class DocumentJobs:
                     if page:
                         pages[n] = page
 
-        def paid_pass():
-            nonlocal request
+        process(doc["pages"])
+        if deferred and not stopped() and not blocked.is_set():
             if not self.personal.enabled:
-                return "ai_disabled"
-            # Reserve every page still requiring vision, including native validation fallbacks.
-            request = f"ocr:{identifier}:{attempt}:{uuid4()}"
-            ledger = self.api.ledger
-            checkpoint = ledger.checkpoint()
-            data = self.personal.data
-            try:
-                reserved = data.reserve(
-                    request,
-                    "ocr",
-                    len(deferred),
-                    len(deferred) * MAX_TRIALS * Luna.MAX_COST,
-                    budget=self.personal.budget,
-                )
-            except HTTPException as exc:
-                return "ocr_limit" if exc.status_code == 429 else "usage_unavailable"
-            if not reserved:
-                return "usage_unavailable"
-            try:
+                error = "ai_disabled"
+            else:
                 with store.lock:
                     current = store.load(identifier)
-                    current["job"]["usage_request"] = request
-                    store.save(current)
+                    current["job"]["vision_pages"] = len(deferred)
+                    self._state(current, "processing", "extraction")
+                paid = True
                 process(deferred)
-            finally:
-                units, cost, tokens, unknown = ledger.since(checkpoint)
-                status = "completed" if len(pages) == doc["page_count"] else "failed"
-                if unknown:
-                    status = "unknown"
-                elif stopped():
-                    status = "cancelled"
-                settled = data.settle(request, cost, status=status, tokens=tokens, units=units)
-            if not settled:
-                return "usage_unavailable"
-            return "unknown_cost" if unknown else None
-
-        process(doc["pages"])
-        error = paid_pass() if deferred and not stopped() else None
         with store.lock:
             doc = store.load(identifier)
             if self._halt(doc):
@@ -614,7 +659,9 @@ class DocumentJobs:
                         row.update(state="failed", error=error)
             if error or len(pages) != doc["page_count"]:
                 self._state(
-                    doc, "partial" if pages else "failed", error=error or "incomplete_pages"
+                    doc,
+                    "paused" if error == "ocr_limit" else "partial" if pages else "failed",
+                    error=error or "incomplete_pages",
                 )
                 return
             self._state(doc, "processing", "metadata")

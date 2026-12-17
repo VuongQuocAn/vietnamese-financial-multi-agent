@@ -234,7 +234,7 @@ export function Composer({ chat }: { chat: ChatState }) {
           {files.length > 0 && (
             <p className="upload-cost-note">
               {mode === "user" && !access?.ocr_enabled
-                ? "OCR đang tạm dừng. Nên dùng PDF có văn bản."
+                ? "Tải lên và OCR đang tạm dừng. Xem lại quyền trong tài khoản."
                 : "Trang cần OCR sẽ được gửi tới OpenAI và có thể phát sinh phí."}
             </p>
           )}

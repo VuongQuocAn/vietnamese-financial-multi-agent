@@ -146,7 +146,7 @@ class DocumentStore:
         with self.lock, temporary.open("rb") as stream:
             if self.personal:
                 rights = self.personal.data.access()
-                if not rights["ocr"]:
+                if not rights["ocr_enabled"]:
                     fail(403, "permission", "Bạn cần quyền tải lên và OCR.")
                 if temporary.stat().st_size > rights["pdf_mb"] * 1024 * 1024:
                     fail(413, "pdf_limit", "Tệp vượt hạn mức dung lượng PDF của tài khoản.")

@@ -1,6 +1,7 @@
 """Cloud-only commands. The verified actor is always bound by cloud_auth."""
 
 import hashlib
+import os
 import secrets
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -62,6 +63,10 @@ USD = Annotated[Decimal, Field(ge=0, le=1000, decimal_places=4, allow_inf_nan=Fa
 
 
 class Settings(Limits):
+    owner_qa_limit: int = Field(strict=True, ge=0, le=100)
+    owner_ocr_limit: int = Field(strict=True, ge=0, le=1000)
+    owner_document_limit: int = Field(strict=True, ge=0, le=50)
+    owner_pdf_mb: int = Field(strict=True, ge=1, le=20)
     version: int = Field(strict=True, ge=1)
     enabled: StrictBool
     public_paused: StrictBool
@@ -125,6 +130,55 @@ def manage(data, action, body, *, admin):
     return result
 
 
+def _readiness(report, data, model):
+    """Estimate current headroom for the UI. Only the transaction can approve a send."""
+    from ..core.luna import MODEL, Luna
+
+    settings, totals = report["settings"], report["totals"]
+    owner = next(user for user in report["users"] if user["access"]["admin"])
+    limits = {k: Decimal(str(v)) for k, v in settings.items() if k.endswith(("_daily", "_monthly"))}
+    spent = {k: Decimal(str(v)) for k, v in totals.items() if k.endswith("_usd")}
+    available = max(
+        0,
+        min(
+            limits["total_daily"] - spent["today_usd"],
+            min(limits["total_monthly"], data.budget) - spent["month_usd"],
+        )
+        - spent["reserved_usd"],
+    )
+    totals["available_usd"] = available
+    for pool in ("public_", "owner_"):
+        remaining = (
+            min(
+                limits[pool + "daily"] - spent[pool + "day_usd"],
+                limits[pool + "monthly"] - spent[pool + "month_usd"],
+            )
+            - spent[pool + "reserved_usd"]
+        )
+        totals[pool + "available_usd"] = max(0, min(available, remaining))
+
+    def ready(kind, reservation):
+        return (
+            data.enabled
+            and owner["access"][kind + "_enabled"]
+            and owner[kind + "_used"] < owner["access"][kind + "_limit"]
+            and 0 < reservation <= totals["owner_available_usd"]
+        )
+
+    return dict(
+        report,
+        deployment_enabled=data.deployment_enabled,
+        deployment_monthly=data.budget,
+        jobs_enabled=data.jobs_enabled,
+        key_ready=data.key_ready,
+        qa_model=model,
+        qa_models=["gpt-4o-mini", MODEL],
+        ocr_model=MODEL,
+        qa_ready=ready("qa", Decimal(os.getenv("FINTRACE_QA_USD", "0.05"))),
+        ocr_ready=ready("ocr", Luna.MAX_COST),
+    )
+
+
 def access_routes(app, guest):
     from .personal_data import PersonalData
 
@@ -139,12 +193,7 @@ def access_routes(app, guest):
             report = data.dashboard()
             if not report:
                 raise HTTPException(403, "Chỉ Owner được quản trị.")
-            return dict(
-                report,
-                deployment_enabled=data.enabled,
-                key_ready=bool(guest.state.demo.settings.api_key),
-                deployment_monthly=data.budget,
-            )
+            return _readiness(report, data, guest.state.demo.settings.model)
 
     @app.post("/api/{section}/{action}")
     async def submit(section: Literal["access", "admin"], action: str, request: Request):

@@ -5,6 +5,7 @@ import { FileText, X } from "lucide-react";
 import { useAccount } from "./account";
 import { MetadataForm } from "./metadata-review";
 import {
+  active,
   api,
   canAsk,
   canEditDocument,
@@ -97,6 +98,7 @@ export default function Attachment({
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
+    let failures = 0;
     let timer: ReturnType<typeof setTimeout>;
     async function update() {
       try {
@@ -105,6 +107,7 @@ export default function Attachment({
           api<Info>(`/attachments/${id}`),
         ]);
         if (!live) return;
+        failures = 0;
         setObservedAt(Date.now());
         setDoc(d);
         setInfo(a);
@@ -118,7 +121,8 @@ export default function Attachment({
               ? label + " " + done + "/" + d.page_count
               : label,
           );
-          if (canAsk(d) && (!a.stage || a.stage === "ready")) return;
+          // Paused and interrupted jobs require a user decision, not a keepalive.
+          if (!active(d)) return;
         } else if (
           a.stage === "ready" ||
           (!a.stage && d.state === "completed")
@@ -128,8 +132,9 @@ export default function Attachment({
       } catch (e) {
         if (!live) return;
         setError((e as Error).message);
+        if (++failures >= 5) return;
       }
-      if (live) timer = setTimeout(update, 1200);
+      if (live) timer = setTimeout(update, 1200 * 2 ** failures);
     }
     void update();
     return () => {
@@ -375,7 +380,14 @@ export default function Attachment({
           ["failed", "interrupted", "partial", "uploaded"].includes(
             doc?.state || "",
           )) && <button onClick={retry}>Thử lại phần lỗi</button>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button type="button" onClick={() => setTick((n) => n + 1)}>
+            Tải lại trạng thái
+          </button>
+        </p>
+      )}
     </section>
   );
 }

@@ -9,6 +9,8 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import HTTPException
 
+from ..core.luna import Luna
+
 _KEYS = {
     "profiles": "owner_id",
     "conversations": "id",
@@ -25,10 +27,12 @@ class PersonalData:
 
     def __init__(self, owner: str):
         self.owner = str(UUID(owner))
-        # Background work needs a resident worker. An unconfigured ACA app fails closed.
+        # ACA jobs require explicit opt-in and durable workspace checkpoints.
         default = "0" if os.getenv("CONTAINER_APP_NAME") else "1"
         self.jobs_enabled = os.getenv("FINTRACE_JOBS_ENABLED", default) == "1"
-        self.enabled = self.jobs_enabled and os.getenv("FINTRACE_AI_ENABLED", "0") == "1"
+        self.deployment_enabled = os.getenv("FINTRACE_AI_ENABLED", "0") == "1"
+        self.key_ready = os.getenv("OPENAI_API_KEY", "").strip() not in ("", "disabled")
+        self.enabled = self.jobs_enabled and self.deployment_enabled and self.key_ready
         self.budget = Decimal(os.getenv("FINTRACE_MONTHLY_USD", "5"))
         if not self.budget.is_finite() or self.budget < 0:
             raise HTTPException(503, "Cấu hình ngân sách không hợp lệ.")
@@ -155,6 +159,9 @@ class PersonalData:
         access = self._rpc("access")
         if not access:
             raise HTTPException(503, "Không thể xác minh quyền.")
+        for name in ("qa_enabled", "ocr_enabled"):
+            access[name] = self.enabled and access.get(name) is True
+        access["ocr_max_usd_per_request"] = float(Luna.MAX_COST)
         return access
 
     def dashboard(self):
@@ -199,6 +206,10 @@ class PersonalData:
         )
         if result == "denied":
             raise HTTPException(403, "Quyền truy cập AI hiện không khả dụng.")
+        if result == "unknown":
+            raise HTTPException(
+                409, "Trang này có lần OCR chưa xác định chi phí. Không tự gửi lại."
+            )
         if result in ("ok", "duplicate"):
             return result == "ok"
         detail = {

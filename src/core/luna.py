@@ -57,20 +57,15 @@ class Ledger:
                 remaining=self.limit - int(k + u + r) if self.limit is not None else None,
             )
 
-    def checkpoint(self):
+    def request_usage(self, number):
+        """One request only. Concurrent pages cannot consume another page's ledger entry."""
         with self.lock:
-            return self.db.execute("SELECT coalesce(max(id),0) FROM calls").fetchone()[0]
-
-    def since(self, checkpoint):
-        """One document coordinator per ledger. Count retries only once per page."""
-        with self.lock:
-            pages, cost, tokens, unknown = self.db.execute(
-                """SELECT count(DISTINCT page), coalesce(sum(known),0),
-                     coalesce(sum(input+output),0), coalesce(sum(unknown),0)+coalesce(sum(reserved),0)
-                FROM calls WHERE id > ? AND result IS NOT 'not_sent'""",
-                (checkpoint,),
+            reserved, known, tokens, result = self.db.execute(
+                "SELECT reserved,known,coalesce(input+output,0),result FROM calls WHERE id=?",
+                (number,),
             ).fetchone()
-            return pages, Decimal(cost) / NANO, tokens, bool(unknown)
+        cost = Decimal(known) / NANO if known is not None else None
+        return Decimal(reserved) / NANO, cost, tokens, result != "not_sent"
 
     @staticmethod
     def ceiling(inputs, outputs):

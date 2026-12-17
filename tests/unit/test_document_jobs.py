@@ -58,8 +58,8 @@ def upload(tmp_path, store, count=4):
     return store.ingest_or_reuse(path, "report.pdf")
 
 
-def wait_for(store, identifier, stage):
-    end = time.monotonic() + 12
+def wait_for(store, identifier, stage, timeout=12):
+    end = time.monotonic() + timeout
     while time.monotonic() < end:
         doc = store.load(identifier)
         if doc.get("stage") == stage:
@@ -321,33 +321,7 @@ def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome
             raise httpx.ReadTimeout("offline")
         if outcome == "rate_limit" and len(calls) == 2:
             return httpx.Response(429, json={})
-        prediction = dict(
-            company_name=None,
-            reporting_year=None,
-            period_text=None,
-            stock_ticker=None,
-            reporting_scope=None,
-            statement_type=None,
-            content=dict(
-                complete=True,
-                blocks=[
-                    dict(kind="paragraph", text="A page", rows=[], columns=[], uncertain=False)
-                ],
-            ),
-        )
-        return httpx.Response(
-            200,
-            json=dict(
-                status="completed",
-                usage=dict(input_tokens=10, output_tokens=5),
-                output=[
-                    dict(
-                        type="message",
-                        content=[dict(type="output_text", text=json.dumps(prediction))],
-                    )
-                ],
-            ),
-        )
+        return vision_ok()
 
     worker = dj.DocumentJobs(store, workers=1)
     worker.api.http.close()
@@ -360,6 +334,7 @@ def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome
             key,
             {
                 "success": "needs_confirmation",
+                "quota": "paused",
                 "timeout": "partial",
                 "rate_limit": "partial",
                 "revoked": "partial",
@@ -372,40 +347,169 @@ def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome
             assert not calls and not cloud.data.settle.called
             assert cloud.data.reserve.called == (outcome == "quota")
         else:
-            request, kind, count, amount = cloud.data.reserve.call_args.args
-            assert key in request and kind == "ocr" and count == 2
-            assert amount == count * dj.MAX_TRIALS * dj.Luna.MAX_COST
-            if outcome != "checkpoint":
-                assert cloud.data.authorize.call_count == 2
-                cloud.data.authorize.assert_called_with("ocr", request)
+            reservations = cloud.data.reserve.call_args_list
+            assert len(reservations) == (1 if outcome == "checkpoint" else 2)
+            assert cloud.data.settle.call_count == len(reservations)
+            for n, entry in enumerate(reservations, start=1):
+                request, kind, count, amount = entry.args
+                assert request.startswith(f"ocr:{key}:{n}:")
+                assert kind == "ocr" and count == 1 and amount == Decimal("0.008")
+                if outcome != "checkpoint":
+                    cloud.data.authorize.assert_any_call("ocr", request)
+                if outcome == "checkpoint" or (n == 2 and outcome == "revoked"):
+                    cloud.data.settle.assert_any_call(
+                        request, Decimal(0), tokens=0, units=0, status="cancelled"
+                    )
+                elif n == 2 and outcome in ("timeout", "rate_limit"):
+                    cloud.data.settle.assert_any_call(
+                        request, None, tokens=0, units=1, status="unknown"
+                    )
+                else:
+                    cloud.data.settle.assert_any_call(
+                        request, Decimal("0.0000035"), tokens=15, units=1, status="completed"
+                    )
             if outcome == "success":
-                cloud.data.settle.assert_called_once_with(
-                    request, Decimal("0.000007"), tokens=30, units=2, status="completed"
-                )
                 worker.control(key, "reprocess")
                 assert all(
                     x["state"] == "cached"
                     for x in wait_for(store, key, "needs_confirmation")["pages"]
                 )
-                assert len(calls) == 2 and cloud.data.reserve.call_count == 1
+                assert len(calls) == 2 and cloud.data.reserve.call_count == 2
             elif outcome == "revoked":
                 assert len(calls) == 1
-                cloud.data.settle.assert_called_once_with(
-                    request, Decimal("0.0000035"), tokens=15, units=1, status="failed"
-                )
             elif outcome in ("timeout", "rate_limit"):
                 assert [x["state"] for x in result["pages"]] == ["completed", "uncertain"]
-                cloud.data.settle.assert_called_once_with(
-                    request, Decimal("0.0000035"), tokens=15, units=2, status="unknown"
-                )
+                with pytest.raises(DocumentError, match="unknown_cost"):
+                    worker.control(key, "retry", 2)
                 worker.control(key, "resume")
                 wait_for(store, key, "partial")
-                assert len(calls) == 2 and cloud.data.reserve.call_count == 1
+                assert len(calls) == 2 and cloud.data.reserve.call_count == 2
             else:
                 assert not calls
-                cloud.data.settle.assert_called_once_with(
-                    request, Decimal(0), tokens=0, units=0, status="failed"
-                )
     finally:
         worker.close()
     assert cloud.snapshot.call_args == ((key,), {})
+
+
+def vision_ok():
+    prediction = dict(
+        company_name=None,
+        reporting_year=None,
+        period_text=None,
+        stock_ticker=None,
+        reporting_scope=None,
+        statement_type=None,
+        content=dict(
+            complete=True,
+            blocks=[dict(kind="paragraph", text="A page", rows=[], columns=[], uncertain=False)],
+        ),
+    )
+    return httpx.Response(
+        200,
+        json=dict(
+            status="completed",
+            usage=dict(input_tokens=10, output_tokens=5, total_tokens=15),
+            output=[
+                dict(
+                    type="message",
+                    content=[dict(type="output_text", text=json.dumps(prediction))],
+                )
+            ],
+        ),
+    )
+
+
+def test_cloud_24_pages_concurrent_resume_and_paid_retry(tmp_path, monkeypatch):
+    """No real provider. Simulate >240 s, a quota pause, process restart and one billed retry."""
+    store = DocumentStore(tmp_path / "state")
+    doc, _ = upload(tmp_path, store, 24)
+    ident = doc["id"]
+    cloud = store.personal = SimpleNamespace(
+        data=Mock(), enabled=True, budget=Decimal("0.05"), snapshot=Mock()
+    )
+    store.public_store = SimpleNamespace(public_ids=set())
+    monkeypatch.setenv("OPENAI_API_KEY", "fake")
+    monkeypatch.setattr(
+        dj,
+        "inspect_page",
+        lambda *args: dict(route="vision", reason="scan", geometry={}, coordinates={}),
+    )
+    monkeypatch.setattr(dj, "render_page", lambda *args: b"scan")
+    clock = [0]
+    monkeypatch.setattr(dj, "time", SimpleNamespace(perf_counter=lambda: clock[0]))
+    inflight, complete, costs, calls = {}, set(), [], []
+    peak = Decimal(0)
+    gate = threading.Barrier(4, timeout=5)
+    paused = True
+
+    def hold(request, kind, units, amount, *, budget):
+        nonlocal peak
+        page = int(request.split(":")[2])
+        if paused and len(calls) >= 6:
+            raise HTTPException(429, "quota")
+        assert kind == "ocr" and units == 1
+        assert page not in complete
+        assert all(p != page for p, _ in inflight.values())
+        inflight[request] = (page, amount)
+        total = sum(v for p, v in inflight.values())
+        peak = max(peak, total)
+        assert total + sum(costs) <= budget
+        return True
+
+    def settle(request, amount, *, status, units, tokens):
+        page, held = inflight.pop(request)
+        assert units == 1 and amount <= held and tokens == 15
+        if status == "completed":
+            complete.add(page)
+        else:
+            assert status == "failed"
+        costs.append(amount)
+        return True
+
+    def http(request):
+        clock[0] += 65
+        calls.append(request.url.path)
+        if len(calls) <= 4:
+            gate.wait()
+        if not paused and len(calls) == 12:
+            return httpx.Response(
+                200,
+                json=dict(
+                    status="incomplete",
+                    usage=dict(input_tokens=10, output_tokens=5, total_tokens=15),
+                ),
+            )
+        return vision_ok()
+
+    cloud.data.reserve.side_effect = hold
+    cloud.data.settle.side_effect = settle
+
+    def start():
+        worker = dj.DocumentJobs(store, workers=4)
+        worker.api.http.close()
+        worker.api.http = httpx.Client(transport=httpx.MockTransport(http))
+        return worker
+
+    worker = start()
+    try:
+        job, _ = worker.submit(ident, 0, str(uuid4()))
+        result = wait_for(store, ident, "paused", timeout=30)
+        assert clock[0] > 240 and result["job"]["vision_pages"] == 24 and not inflight
+        assert result["job"]["error"]["code"] == "ocr_limit"
+        assert len(complete) >= 6 and result["job"]["id"] == job["id"]
+    finally:
+        worker.close()
+    cached = len(complete)
+    paused = False
+    worker = start()
+    try:
+        worker.control(ident, "resume")
+        result = wait_for(store, ident, "needs_confirmation", timeout=30)
+        assert result["job"]["vision_pages"] == 24 - cached
+        assert len(calls) == len(costs) == cloud.data.authorize.call_count == 25
+        assert len(complete) == 24 and not inflight
+        assert Decimal("0.032") <= peak <= Decimal("0.038")
+        amounts = [entry.args[3] for entry in cloud.data.reserve.call_args_list]
+        assert amounts.count(Decimal("0.014")) == 1
+    finally:
+        worker.close()

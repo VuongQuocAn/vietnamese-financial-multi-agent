@@ -27,6 +27,7 @@ Bản bàn giao ngày 17/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 | [WEB-06A](WEB-06A.md) | Azure Container Apps Consumption, chi phí sau Student | DONE | GITHUB-SYNC-03 |
 | [WEB-06B](WEB-06B.md) | Docker Cloud, Guest độc lập, ACA, GHCR và giám sát | REVIEW | WEB-06A, WEB-06A.1 và WEB-05C |
 | [WEB-06C](WEB-06C.md) | Phát hành công khai Azure Container Apps | REVIEW | WEB-06B |
+| [WEB-06D](WEB-06D.md) | AI riêng cho Owner, OCR theo trang và phục hồi trên Portfolio | IN_PROGRESS | WEB-06C |
 
 Lịch trên là kế hoạch. Chỉ thực thi Goal đang được giao. Tài liệu này không cấp quyền chi tiền, push, merge hoặc mở dịch vụ ra Internet.
 

@@ -17,7 +17,7 @@ param serverKey string
 param aiKey string
 
 var demo = profile == 'DemoDay'
-var paid = demo && enableAi
+var paid = enableAi
 var location = resourceGroup().location
 var site = 'https://fintrace-web.${environment.properties.defaultDomain}'
 var tags = { application: 'fintrace' }
@@ -54,11 +54,11 @@ var apiEnv = concat([
   { name: 'SUPABASE_URL', value: supabaseUrl }
   { name: 'SUPABASE_PUBLISHABLE_KEY', secretRef: 'supabase-public' }
   { name: 'FINTRACE_SUPABASE_SECRET_KEY', secretRef: 'supabase-server' }
-  { name: 'FINTRACE_JOBS_ENABLED', value: demo ? '1' : '0' }
+  { name: 'FINTRACE_JOBS_ENABLED', value: (paid || demo) ? '1' : '0' }
   { name: 'FINTRACE_AI_ENABLED', value: paid ? '1' : '0' }
   { name: 'FINTRACE_MONTHLY_USD', value: '5' }
   { name: 'FINTRACE_PDF_MB', value: '20' }
-  { name: 'DACNTT_OCR_CONCURRENCY', value: '2' }
+  { name: 'DACNTT_OCR_CONCURRENCY', value: '4' }
 ], paid ? [{ name: 'OPENAI_API_KEY', secretRef: 'openai' }] : [])
 
 var webEnv = [
@@ -72,7 +72,7 @@ var webEnv = [
 resource app 'Microsoft.App/containerApps@2026-01-01' = [for (item, i) in apps: {
   name: item.name
   location: location
-  tags: union(tags, { profile: profile })
+  tags: union(tags, { profile: profile }, i == 0 ? { aiKeyConfigured: aiKey != 'disabled' ? 'yes' : 'no' } : {})
   properties: {
     environmentId: environment.id
     workloadProfileName: 'Consumption'
@@ -95,7 +95,7 @@ resource app 'Microsoft.App/containerApps@2026-01-01' = [for (item, i) in apps: 
         { name: 'ghcr-read', value: pullToken }
         { name: 'supabase-public', value: publishableKey }
       ], i == 0 ? [{ name: 'supabase-server', value: serverKey }] : [],
-         i == 0 ? [{ name: 'openai', value: paid ? aiKey : 'disabled' }] : [])
+         i == 0 ? [{ name: 'openai', value: aiKey }] : [])
     }
     template: {
       terminationGracePeriodSeconds: 60

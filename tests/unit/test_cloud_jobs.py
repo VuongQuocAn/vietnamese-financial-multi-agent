@@ -67,6 +67,10 @@ def test_portfolio_denies_direct_jobs_even_with_approved_identity(tmp_path, monk
     finally:
         seed.db.close()
     monkeypatch.setenv("FINTRACE_JOBS_ENABLED", "1")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with PersonalData(owner) as unconfigured:
+        assert not unconfigured.enabled and not unconfigured.key_ready
+    monkeypatch.setenv("OPENAI_API_KEY", "offline-fixture")
     with PersonalData(owner) as demo:
         assert demo.enabled and demo.jobs_enabled
 
@@ -111,11 +115,18 @@ def test_resume_requires_durable_checkpoint(tmp_path, monkeypatch):
             with pytest.raises(DocumentError, match="jobs_disabled"):
                 jobs.control(key, action)
         store.personal.data.jobs_enabled = True
+        with pytest.raises(DocumentError, match="unknown_cost"):
+            jobs.control(key, "retry", 1)
+        assert store.load(key)["pages"][0]["state"] == "uncertain"
+        backend.save.assert_not_called()
+        # A retryable, known failure must still wait for a durable enqueue.
+        doc["pages"][0].update(state="failed", sending=False)
+        store.save(doc)
         backend.save.side_effect = HTTPException(503)
         with pytest.raises(HTTPException):
             jobs.control(key, "retry", 1)
         assert not jobs.queue and jobs.active is None
-        assert store.load(key)["pages"][0]["state"] == "uncertain"
+        assert store.load(key)["pages"][0]["state"] == "failed"
         assert store.load(key)["stage"] == "paused"
         backend.save.assert_called_once()
         backend.reserve.assert_not_called()

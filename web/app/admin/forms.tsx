@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Copy, Settings2, X } from "lucide-react";
 import {
+  aiMode,
+  modeLabels,
+  modeSettings,
   duration,
   stamp,
   usd,
@@ -21,7 +24,7 @@ const quota = [
 
 const budgets = [
   [
-    "Công khai",
+    "Người được duyệt",
     "public_daily",
     "public_monthly",
     "public_day_usd",
@@ -33,13 +36,11 @@ const budgets = [
 ] as const;
 
 const switches = [
-  ["enabled", "AI toàn hệ thống"],
-  ["public_paused", "Tạm dừng AI công khai"],
   ["qa", "Hỏi đáp (QA)"],
   ["ocr", "PDF và OCR"],
 ] as const;
 
-function Quotas({ defaults }: { defaults: Limits }) {
+function Quotas({ defaults, owner = false }: { defaults: Limits; owner?: boolean }) {
   return (
     <div className="ac-fields">
       {quota.map(([name, label, min, max]) => (
@@ -47,7 +48,7 @@ function Quotas({ defaults }: { defaults: Limits }) {
           {label}
           <input
             type="number"
-            name={name}
+            name={owner ? "owner_" + name : name}
             min={min}
             max={max}
             required
@@ -65,7 +66,18 @@ function SettingsForm({ settings, enabled }: { settings: Settings; enabled: bool
   return (
     <>
       <fieldset>
-        <legend>Dịch vụ AI</legend>
+        <legend>Quyền sử dụng AI</legend>
+        <label>
+          Chế độ hoạt động
+          <select name="ai_mode" required defaultValue={aiMode(settings)}>
+            {Object.entries(modeLabels).map(([value, text]) => (
+              <option key={value} value={value}>{text}</option>
+            ))}
+          </select>
+        </label>
+        <p className="muted ac-help">
+          Khách luôn chỉ xem bản mẫu. Người được duyệt chỉ dùng dịch vụ đã cấp trong thời hạn cho phép.
+        </p>
         {!enabled && (
           <p className="ac-warn">
             Máy chủ chưa cho phép AI trả phí. Bật tại đây chỉ lưu cấu hình cho lần máy chủ cho phép tiếp theo.
@@ -79,6 +91,15 @@ function SettingsForm({ settings, enabled }: { settings: Settings; enabled: bool
             </label>
           ))}
         </div>
+      </fieldset>
+      <fieldset>
+        <legend>Hạn mức riêng của Owner</legend>
+        <Quotas owner defaults={{
+          qa_limit: settings.owner_qa_limit,
+          ocr_limit: settings.owner_ocr_limit,
+          document_limit: settings.owner_document_limit,
+          pdf_mb: settings.owner_pdf_mb,
+        }} />
       </fieldset>
       <fieldset>
         <legend>Hạn mức mặc định khi cấp quyền</legend>
@@ -131,7 +152,7 @@ export function Budget({ data, open, members, busy }: Controls) {
                 <th>Phạm vi</th>
                 <th>Hôm nay</th>
                 <th>Tháng này</th>
-                <th>Giữ trước</th>
+                <th>Chưa quyết toán</th>
               </tr>
             </thead>
             <tbody>
@@ -144,7 +165,7 @@ export function Budget({ data, open, members, busy }: Controls) {
                   <td data-label="Tháng này">
                     {usd(totals[period])} / {usd(settings[month])}
                   </td>
-                  <td data-label="Giữ trước">{usd(totals[hold])}</td>
+                  <td data-label="Chưa quyết toán">{usd(totals[hold])}</td>
                 </tr>
               ))}
             </tbody>
@@ -153,8 +174,16 @@ export function Budget({ data, open, members, busy }: Controls) {
             Trần máy chủ {usd(data.deployment_monthly)}/tháng áp dụng cho mọi tài khoản, kể cả Owner.
           </p>
           <div className="ac-rule">
-            <strong>Cấu hình đã lưu</strong>
+            <strong>Chế độ đã lưu · {modeLabels[aiMode(settings)]}</strong>
+            <p>API · {data.key_ready ? "Đã cấu hình" : "Chưa có khóa"}</p>
+            <p>QA mặc định · {data.qa_model}</p>
+            <p>Mô hình QA trong Chat · {data.qa_models.join(", ")}</p>
+            <p>OCR · {data.ocr_model}</p>
             <p>{switches.map(([name, label]) => label + (settings[name] ? " bật" : " tắt")).join(" · ")}</p>
+            <p className="muted">
+              Owner · {settings.owner_qa_limit} câu QA/ngày · {settings.owner_ocr_limit} trang OCR/tháng ·{" "}
+              {settings.owner_document_limit} PDF · {settings.owner_pdf_mb} MiB/tệp
+            </p>
             <p className="muted">
               Cấp mặc định {settings.qa_limit} câu QA/ngày · {settings.ocr_limit} trang OCR/tháng ·{" "}
               {settings.document_limit} PDF · {settings.pdf_mb} MiB/tệp
@@ -214,6 +243,11 @@ function AccessForm({ state, settings }: { state: DialogState; settings: Setting
   const existing = current && current.status === "approved" ? current : null;
   return (
     <>
+      {aiMode(settings) !== "approved" && (
+        <p className="ac-warn">
+          Quyền sẽ được lưu. Để sử dụng, hãy chọn “{modeLabels.approved}” trong Ngân sách.
+        </p>
+      )}
       {state.kind === "grant" && state.request?.message && (
         <p className="ac-quote">{state.request.message}</p>
       )}
@@ -252,12 +286,12 @@ function AccessForm({ state, settings }: { state: DialogState; settings: Setting
       <fieldset>
         <legend>Dịch vụ được cấp</legend>
         <div className="ac-fields">
-          {switches.slice(2).map(([name, label]) => (
+          {switches.map(([name, label]) => (
             <label className="ac-check" key={name}>
               <input
                 type="checkbox"
                 name={name}
-                defaultChecked={existing ? existing[name as "qa" | "ocr"] : true}
+                defaultChecked={existing ? existing[name] : true}
               />
               {label}
             </label>
@@ -326,8 +360,11 @@ export function Dialog({ data, state, members, close, error, open, save, busy }:
         return save(state.kind, {
           ...policy,
           version,
-          enabled: form.has("enabled"),
-          public_paused: form.has("public_paused"),
+          ...modeSettings(form.get("ai_mode")),
+          owner_qa_limit: number("owner_qa_limit"),
+          owner_ocr_limit: number("owner_ocr_limit"),
+          owner_document_limit: number("owner_document_limit"),
+          owner_pdf_mb: number("owner_pdf_mb"),
           public_daily: number("public_daily"),
           public_monthly: number("public_monthly"),
           owner_daily: number("owner_daily"),
@@ -421,7 +458,7 @@ export function Dialog({ data, state, members, close, error, open, save, busy }:
             <AccessForm state={state} settings={data.settings} />
           )}
           {state.kind === "settings" && (
-            <SettingsForm settings={data.settings} enabled={data.deployment_enabled && data.key_ready} />
+            <SettingsForm settings={data.settings} enabled={data.deployment_enabled && data.jobs_enabled && data.key_ready} />
           )}
           {state.kind === "stop" && (
             <p>

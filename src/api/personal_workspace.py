@@ -141,7 +141,8 @@ class Workspace:
                     for sub in ["documents", "eo"]:
                         for file in (self.docs.root / sub / identifier).rglob("*"):
                             if (
-                                not file.is_file()
+                                file.name.startswith(".snapshot-")
+                                or not file.is_file()
                                 or file.name in {"original.pdf", "document.json"}
                                 or file.name.endswith(
                                     (
@@ -318,7 +319,7 @@ class Workspace:
 
     def reserve(self, run):
         self.protect(run["session"])
-        if not self.enabled or run["model"] == "gpt-6.2-sol":
+        if not self.enabled or run["model"] not in {"gpt-4o-mini", "gpt-6-luna"}:
             raise HTTPException(403, "Tác vụ AI trả phí này đang tắt.")
         if not self.data.reserve(
             run["id"],

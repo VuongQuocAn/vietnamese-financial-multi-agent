@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { aiMode, modeSettings } from "../app/admin/contract.ts";
 import * as documents from "../lib/documents.ts";
 import * as evidence from "../lib/evidence.ts";
 
@@ -31,6 +32,24 @@ test("parallel progress counts completed and cached pages once, excluding uncert
     issues.map((p) => p.pdf_page),
     [4, 1],
   );
+});
+
+test("Owner mode round-trips access switches and rejects unknown mode values", () => {
+  assert.deepEqual(modeSettings("owner"), { enabled: true, public_paused: true });
+  assert.deepEqual(modeSettings("approved"), { enabled: true, public_paused: false });
+  for (const mode of ["off", "owner", "approved"])
+    assert.equal(aiMode(modeSettings(mode)), mode);
+  for (const invalid of ["", null, "public"])
+    assert.equal(aiMode(modeSettings(invalid)), "off");
+});
+
+test("OCR distinguishes paid work, blocks unknown sends and stops on pause", () => {
+  const doc = { stage: "processing", job: { phase: "extraction", vision_pages: 6 } };
+  assert.match(documents.processingLabel(doc), /OCR/);
+  assert.equal(documents.active({ stage: "paused" }), false);
+  assert.equal(documents.pendingCharge({ state: "uncertain" }), true);
+  assert.equal(documents.pendingCharge({ state: "failed", sending: true }), true);
+  assert.equal(documents.pendingCharge({ state: "failed", sending: false }), false);
 });
 
 test("page-only or malformed PDF anchors never mark a cell", () => {

@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       enable_ai:
-        description: Explicit paid API authorization for DemoDay only (Apply and matching Open)
+        description: Enable guarded AI for this profile (Apply and matching Open)
         type: boolean
         default: false
 
@@ -112,7 +112,7 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY: ${{ inputs.action == 'Apply' && secrets.SUPABASE_PUBLISHABLE_KEY || '' }}
           GHCR_READ_TOKEN: ${{ inputs.action == 'Apply' && secrets.GHCR_READ_TOKEN || '' }}
           FINTRACE_SUPABASE_SECRET_KEY: ${{ inputs.action == 'Apply' && secrets.FINTRACE_SUPABASE_SECRET_KEY || '' }}
-          OPENAI_API_KEY: ${{ inputs.action == 'Apply' && inputs.enable_ai && secrets.OPENAI_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ inputs.action == 'Apply' && secrets.OPENAI_API_KEY || '' }}
           AI: ${{ inputs.enable_ai }}
           DRAINED: ${{ inputs.drained }}
         run: |

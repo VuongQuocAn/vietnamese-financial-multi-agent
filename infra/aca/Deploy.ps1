@@ -18,7 +18,6 @@ foreach ($id in $sub,$tenant) {
         throw 'Set expected AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID before any operation.'
     }
 }
-if ($EnableAi -and $Profile -ne 'DemoDay') { throw 'AI requires DemoDay.' }
 $rg = 'fintrace-production'
 $base = "https://management.azure.com/subscriptions/$sub"
 $provider = "$base/resourceGroups/$rg/providers/Microsoft.App"
@@ -83,6 +82,9 @@ function Assert-Release {
     $jobs = $api.properties.template.containers[0].env | Where-Object name -eq 'FINTRACE_JOBS_ENABLED'
     $runtime = $api.properties.template.containers[0].env
     if (($runtime | Where-Object name -eq 'FINTRACE_MODE').value -ne 'cloud' -or
+        ($web.properties.template.containers[0].env.name -contains 'OPENAI_API_KEY') -or
+        ($EnableAi -and ($api.tags.aiKeyConfigured -ne 'yes' -or
+            ($runtime | Where-Object name -eq 'OPENAI_API_KEY').secretRef -ne 'openai')) -or
         (!$EnableAi -and $runtime.name -contains 'OPENAI_API_KEY')) {
         throw 'Unexpected runtime mode or AI key.'
     }
@@ -90,7 +92,7 @@ function Assert-Release {
         $web.properties.template.containers[0].image -cne $env:FINTRACE_WEB_IMAGE -or
         $api.properties.configuration.ingress.external -ne $false -or
         $web.properties.configuration.ingress.allowInsecure -eq $true -or
-        $jobs.value -ne ([int]($Profile -eq 'DemoDay')).ToString() -or
+        $jobs.value -ne ([int]($EnableAi -or $Profile -eq 'DemoDay')).ToString() -or
         $ai.value -ne ([int][bool]$EnableAi).ToString()) {
         throw 'Image, AI switch or ingress mismatch. Inspect the deployment.'
     }
@@ -166,7 +168,20 @@ if ($Action -eq 'Apply') {
     if ($env:SUPABASE_URL -cnotmatch '^https://[a-z0-9-]+\.supabase\.co$') { throw 'Invalid SUPABASE_URL.' }
     if ($env:SUPABASE_PUBLISHABLE_KEY -cnotmatch '^sb_publishable_' -or
         $env:SUPABASE_PUBLISHABLE_KEY -ceq $env:FINTRACE_SUPABASE_SECRET_KEY) { throw 'Invalid public key.' }
-    if ($EnableAi -and !$env:OPENAI_API_KEY) { throw 'Missing OpenAI key.' }
+    $hasKey = ![string]::IsNullOrWhiteSpace($env:OPENAI_API_KEY)
+    if ($hasKey -and ($env:OPENAI_API_KEY -eq 'disabled' -or $env:OPENAI_API_KEY -match '\s')) {
+        throw 'Invalid key or placeholder. Refusing to alter secrets.'
+    }
+    if (!$hasKey) {
+        if ($EnableAi) { throw 'Missing OpenAI key.' }
+        if ($items.name -contains 'fintrace-api') {
+            $current = Read-App 'fintrace-api'
+            if ($current.tags.aiKeyConfigured -eq 'yes' -or
+                $current.properties.template.containers[0].env.name -contains 'OPENAI_API_KEY') {
+                throw 'Restore the production secret before Apply. Refusing to erase a configured key.'
+            }
+        }
+    }
     if ($items.name -notcontains 'fintrace-env') { throw 'Provision environment.bicep and verify Consumption cores first.' }
     $envInfo = Invoke-CheckedAz @('rest','--method','get','--url',"$provider/managedEnvironments/fintrace-env?api-version=2026-07-01",'--subscription',$sub)
     if ($envInfo.properties.environmentMode -ne 'WorkloadProfiles' -or
@@ -176,7 +191,7 @@ if ($Action -eq 'Apply') {
     }
     $env:FINTRACE_PROFILE = $Profile
     $env:FINTRACE_ENABLE_AI = ([bool]$EnableAi).ToString().ToLowerInvariant()
-    $env:FINTRACE_AI_KEY = if ($EnableAi) { $env:OPENAI_API_KEY } else { 'disabled' }
+    $env:FINTRACE_AI_KEY = if ($hasKey) { $env:OPENAI_API_KEY } else { 'disabled' }
     try {
         $params = Join-Path $PSScriptRoot 'production.bicepparam'
         $deployment = Invoke-CheckedAz @('deployment','group','create','--subscription',$sub,'-g',$rg,
@@ -213,7 +228,16 @@ if ($Action -eq 'Open') {
         }
         $site = "https://$hostName"
         $ready = Invoke-RestMethod "$site/readyz" -TimeoutSec 120 -MaximumRedirection 0
-        $guest = Invoke-RestMethod "$site/api/health" -TimeoutSec 180 -MaximumRedirection 0
+        # A cold internal upstream can outlive the first proxy request.
+        foreach ($delay in 0, 2, 4) {
+            if ($delay) { Start-Sleep -Seconds $delay }
+            try {
+                $guest = Invoke-RestMethod "$site/api/health" -TimeoutSec 60 -MaximumRedirection 0
+                if ($guest.status -eq 'ready') { break }
+            } catch {
+                if ($delay -eq 4 -or [int]$_.Exception.Response.StatusCode -notin 408,500,502,503,504) { throw }
+            }
+        }
         if ($ready.status -ne 'ready' -or $guest.status -ne 'ready') { throw 'Readiness failed.' }
         Write-Host "Frontend and Guest ready: $site"
     } catch {

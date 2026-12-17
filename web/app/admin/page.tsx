@@ -14,7 +14,7 @@ import {
   WalletCards,
 } from "lucide-react";
 import { useAccount } from "@/components/account";
-import { type Action, type Data, type DialogState } from "./contract";
+import { aiMode, modeLabels, type Action, type Data, type DialogState } from "./contract";
 import { Budget, Dialog } from "./forms";
 import { Overview } from "./overview";
 import { Users, Feedback, Requests, Invitations } from "./lists";
@@ -174,7 +174,7 @@ export default function AdminPage() {
     },
   };
   const pending = data.requests.filter((item) => item.status === "pending").length;
-  const enabled = data.settings.enabled && data.deployment_enabled && data.key_ready;
+  const enabled = data.settings.enabled && data.deployment_enabled && data.jobs_enabled && data.key_ready;
   return (
     <div className="ac-shell">
       <a
@@ -205,8 +205,8 @@ export default function AdminPage() {
           {(
             [
               ["AI", enabled],
-              ["QA", enabled && data.settings.qa],
-              ["OCR", enabled && data.settings.ocr],
+              ["QA Owner", data.qa_ready],
+              ["OCR Owner", data.ocr_ready],
             ] as const
           ).map(([label, on]) => (
             <div key={label}>
@@ -215,13 +215,7 @@ export default function AdminPage() {
             </div>
           ))}
           <small>
-            {!data.deployment_enabled
-              ? "AI trả phí đang tắt trên máy chủ."
-              : !data.key_ready
-                ? "Máy chủ chưa có khóa API."
-                : data.settings.public_paused
-                  ? "Đang tạm dừng AI công khai."
-                  : ""}
+            Chế độ · {modeLabels[aiMode(data.settings)]}
           </small>
         </div>
       </aside>
@@ -248,6 +242,13 @@ export default function AdminPage() {
             </button>
           </div>
         </header>
+        {(!data.key_ready || !data.deployment_enabled || !data.jobs_enabled) && (
+          <p className="ac-warn" role="status">
+            {!data.key_ready && "Máy chủ chưa có khóa API. "}
+            {(!data.deployment_enabled || !data.jobs_enabled) && "Máy chủ chưa cho phép xử lý AI. "}
+            Bạn vẫn có thể quản lý quyền và ngân sách.
+          </p>
+        )}
         {success && (
           <div className="ac-success" role="status">
             <Check size={16} aria-hidden />

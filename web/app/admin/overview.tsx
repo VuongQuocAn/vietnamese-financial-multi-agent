@@ -93,12 +93,11 @@ function Activity({ days }: Pick<Data, "days">) {
 export function Spend({ data }: { data: Data }) {
   const { settings: s, totals: t, deployment_monthly } = data;
   const month = Math.min(s.total_monthly, deployment_monthly);
-  const available = Math.max(0, month - t.month_usd - t.reserved_usd);
   const threshold = [
     ["ngày", t.today_usd + t.reserved_usd, s.total_daily],
     ["tháng", t.month_usd + t.reserved_usd, month],
-    ["công khai theo ngày", t.public_day_usd + t.public_reserved_usd, s.public_daily],
-    ["công khai theo tháng", t.public_month_usd + t.public_reserved_usd, s.public_monthly],
+    ["người được duyệt theo ngày", t.public_day_usd + t.public_reserved_usd, s.public_daily],
+    ["người được duyệt theo tháng", t.public_month_usd + t.public_reserved_usd, s.public_monthly],
     ["Owner theo ngày", t.owner_day_usd + t.owner_reserved_usd, s.owner_daily],
     ["Owner theo tháng", t.owner_month_usd + t.owner_reserved_usd, s.owner_monthly],
   ] as const;
@@ -106,8 +105,8 @@ export function Spend({ data }: { data: Data }) {
   return (
     <section className="ac-panel ac-spend">
       <h2>Ngân sách OpenAI</h2>
-      <p className="muted">Còn lại trong tháng</p>
-      <strong className="ac-amount">{usd(available)}</strong>
+      <p className="muted">Khả dụng hôm nay · toàn hệ thống</p>
+      <strong className="ac-amount">{usd(t.available_usd)}</strong>
       <div className="ac-meter" aria-hidden>
         {month > 0 && (
           <>
@@ -118,25 +117,45 @@ export function Spend({ data }: { data: Data }) {
       </div>
       <dl>
         <div>
-          <dt>Hôm nay</dt>
+          <dt>Owner còn</dt>
+          <dd>{usd(t.owner_available_usd)}</dd>
+        </div>
+        <div>
+          <dt>Người được duyệt còn</dt>
+          <dd>{usd(t.public_available_usd)}</dd>
+        </div>
+        <div>
+          <dt>Đã xác nhận hôm nay</dt>
           <dd>{usd(t.today_usd)}</dd>
         </div>
         <div>
-          <dt>Tháng này</dt>
+          <dt>Đã xác nhận tháng này</dt>
           <dd>{usd(t.month_usd)}</dd>
         </div>
         <div>
           <dt>Đang giữ trước</dt>
-          <dd>{usd(t.reserved_usd)}</dd>
+          <dd>{usd(t.held_usd)}</dd>
+        </div>
+        <div>
+          <dt>Chưa xác định</dt>
+          <dd className={t.unknown_usd > 0 ? "ac-warn" : undefined}>{usd(t.unknown_usd)}</dd>
         </div>
         <div>
           <dt>Trần tháng áp dụng</dt>
           <dd>{usd(month)}</dd>
         </div>
       </dl>
+      {t.owner_available_usd <= 0 && (
+        <p className="ac-warn">
+          Owner đã hết ngân sách khả dụng. Kiểm tra hạn mức ngày, tháng và các khoản đang giữ.
+        </p>
+      )}
+      {t.unknown_usd > 0 && (
+        <p className="ac-warn">Khoản chưa xác định vẫn được giữ. Cần đối soát trước khi thử lại.</p>
+      )}
       {alerts.length > 0 && (
         <p className="ac-warn">
-          <TriangleAlert size={16} aria-hidden /> Đã dùng ít nhất 80% ngân sách{" "}
+          <TriangleAlert size={16} aria-hidden /> Đã dùng hoặc giữ ít nhất 80% ngân sách{" "}
           {alerts.map(([label]) => label).join(", ")}.
         </p>
       )}

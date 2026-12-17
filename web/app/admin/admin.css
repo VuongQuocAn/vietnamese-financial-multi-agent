@@ -278,6 +278,8 @@
 }
 .ac-spend dd {
   margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .ac-activity {
   display: flex;
@@ -566,6 +568,9 @@
 }
 .ac-dialog p {
   font-size: 13px;
+}
+.ac-dialog .ac-help {
+  margin-block: 8px;
 }
 .ac-dialog .ac-warn {
   margin-bottom: 8px;

@@ -326,7 +326,7 @@ def cloud_app(root, assets, factory):
                             403,
                             "Tạm dừng xử lý tài liệu và hỏi đáp. Bạn vẫn có thể xem ví dụ và lịch sử.",
                         )
-                    if (upload or process) and not access["ocr"]:
+                    if (upload or process) and not access["ocr_enabled"]:
                         raise HTTPException(403, "Bạn cần quyền tải lên và OCR.")
                     if question and not access["qa_enabled"]:
                         raise HTTPException(403, "Quyền hỏi đáp trực tiếp hiện không khả dụng.")

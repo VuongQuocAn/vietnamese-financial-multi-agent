@@ -60,6 +60,7 @@ export type Access = {
   jobs_enabled?: boolean;
   qa_enabled: boolean;
   ocr_enabled: boolean;
+  ocr_max_usd_per_request?: number;
   expires_at: string | null;
   pdf_mb: number;
   request_status: "pending" | "approved" | "rejected" | null;
@@ -209,15 +210,14 @@ function Session({ children, home }: { children: ReactNode; home: boolean }) {
       openAccess();
       return false;
     }
-    // Native PDF metadata needs the existing OCR grant, but no new upload slot
-    // or paid call. The backend gates any fallback to paid OCR separately.
+    // Resume may only need cached pages. The server checks the quota at each paid call.
     if (
       access.jobs_enabled === false ||
       (action === "qa" &&
         (!access.qa_enabled || usage.qa_used >= usage.qa_limit)) ||
-      (action === "ocr" &&
-        (!access.ocr_enabled || usage.ocr_used >= usage.ocr_limit)) ||
-      (action === "upload" && usage.documents >= usage.document_limit)
+      (action !== "qa" && !access.ocr_enabled) ||
+      (action === "upload" &&
+        (usage.ocr_used >= usage.ocr_limit || usage.documents >= usage.document_limit))
     ) {
       openSettings("usage");
       return false;
