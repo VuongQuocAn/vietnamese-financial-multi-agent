@@ -68,16 +68,24 @@ function Assert-Release {
         $p = $app.properties
         if ($app.tags.application -ne 'fintrace' -or $app.tags.profile -ne $Profile -or
             $p.provisioningState -ne 'Succeeded' -or !$p.latestRevisionName -or
-            $p.latestRevisionName -ne $p.latestReadyRevisionName -or
+            ($p.latestReadyRevisionName -and $p.latestRevisionName -ne $p.latestReadyRevisionName) -or
             $p.configuration.activeRevisionsMode -ne 'Single' -or $p.template.scale.maxReplicas -ne 1 -or
             $p.template.scale.minReplicas -ne [int]($Profile -eq 'DemoDay')) {
             throw 'Release is not ready or profile differs. Inspect revisions. Keep ingress isolated.'
         }
+        # Express exposes --latest without latestReadyRevisionName.
+        $revisions = Read-Arm "$provider/containerApps/$($app.name)/revisions"
+        $live = @($revisions.value | Where-Object { $_.properties.active })
+        if ($live.Count -ne 1 -or $live[0].name -ne $p.latestRevisionName -or
+            $live[0].properties.provisioningState -ne 'Provisioned' -or
+            ($live[0].properties.healthState -ne 'Healthy' -and $live[0].properties.runningState -ne 'ScaledToZero')) {
+            throw 'Check active revision and health before opening ingress.'
+        }
     }
-    $revisions = Read-Arm "$provider/containerApps/fintrace-api/revisions"
-    $writers = @($revisions.value | Where-Object { $_.properties.active })
-    if ($writers.Count -ne 1 -or $writers[0].name -ne $api.properties.latestReadyRevisionName) {
-        throw 'Wait for the old backend revision to deactivate. Do not reopen ingress.'
+    $upstream = $web.properties.template.containers[0].env | Where-Object name -eq 'BACKEND_URL'
+    if ($upstream.value -ne "https://$($api.properties.configuration.ingress.fqdn)" -or
+        $api.properties.configuration.ingress.allowInsecure -eq $true) {
+        throw 'Expected the internal HTTPS API origin.'
     }
     $ai = $api.properties.template.containers[0].env | Where-Object name -eq 'FINTRACE_AI_ENABLED'
     $jobs = $api.properties.template.containers[0].env | Where-Object name -eq 'FINTRACE_JOBS_ENABLED'
