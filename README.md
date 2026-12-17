@@ -2,11 +2,11 @@
 
 **Hỏi đáp có dẫn nguồn trên báo cáo tài chính tiếng Việt**
 
-**[Mở Live Demo](https://fintrace-web.ashymushroom-33817515.eastasia.azurecontainerapps.io)** · [Hội thoại mẫu](https://fintrace-web.ashymushroom-33817515.eastasia.azurecontainerapps.io/chat) · [Thư viện PDF](https://fintrace-web.ashymushroom-33817515.eastasia.azurecontainerapps.io/documents) · [Neural Cloud](https://fintrace-web.ashymushroom-33817515.eastasia.azurecontainerapps.io/graph)
+**[Mở Live Demo](https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io)** · [Hội thoại mẫu](https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/chat) · [Thư viện PDF](https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/documents) · [Neural Cloud](https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/graph)
 
 Chọn **Khám phá demo** để xem 5 lượt hỏi đáp đã ghi mà không cần đăng nhập. Chọn số trong phép tính để đối chiếu nguồn, rồi xem sơ đồ tác nhân hoặc đồ thị bằng chứng. Sau thời gian nghỉ, hãy dành khoảng một phút cho lần mở đầu, gồm cả thời gian chờ sau khi bấm vào demo. Trình xem PDF tải bản gốc từ HNX.
 
-Bản portfolio đang tắt AI trả phí. Đăng nhập Google cho phép dùng không gian cá nhân. QA trực tiếp và OCR cần được chủ dự án bật và cấp quyền riêng.
+Bản portfolio chỉ bật AI trả phí cho Owner theo mặc định. Đăng nhập Google cho phép dùng không gian cá nhân. QA trực tiếp và OCR cần được chủ dự án bật và cấp quyền riêng.
 
 FinTrace giúp người đọc lần theo một con số từ câu trả lời đến ô dữ liệu nguồn và trang báo cáo gốc. Với câu hỏi so sánh doanh thu hai năm, bạn có thể xem các giá trị đầu vào, phép tính, trích dẫn và trang PDF gốc trong cùng phiên làm việc.
 

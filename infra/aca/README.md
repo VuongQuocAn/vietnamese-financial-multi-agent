@@ -2,16 +2,22 @@
 
 WEB-06B chỉ chuẩn bị source và kiểm tra đọc. Các lệnh dùng `Apply`, `Open` hoặc `Isolate` bên dưới dành cho lúc Owner **đã cho phép thay đổi Azure trong WEB-06C**. Chúng có thể phát sinh chi phí hoặc làm gián đoạn dịch vụ. Không tự chạy khi push. Chọn một kênh điều khiển duy nhất tại một thời điểm, PowerShell hoặc workflow thủ công.
 
+## WEB-06D · Vùng đang vận hành
+
+Nhóm fintrace-production giữ vị trí metadata East Asia. Cả ba tài nguyên phục vụ bản mới ở Malaysia West, gồm fintrace-env-my, fintrace-api-my và fintrace-web-my. Dùng `-Region malaysiawest` **cho mọi lệnh** với bản này. Actions đã chọn sẵn Malaysia West. Các ví dụ cấp mới bên dưới ghi lại quy trình cũ. Không tạo lại nhóm. Đặt `location=malaysiawest` nếu phải dựng lại môi trường bằng environment.bicep. Giữ một mình Consumption, kiểm tra quota môi trường và tên miền trước khi cấu hình OAuth.
+
+OpenAI đã trả 403 unsupported_country_region cho truy vấn model từ East Asia. Giữ hai app cũ ở trạng thái Stopped với ingress nội bộ. Không bật AI ở đó. Khi chuyển vùng cần dừng AI, cô lập, kiểm tra drain và dừng cả hai app nguồn trước khi Apply. Xác minh chỉ một backend chạy, cập nhật Site URL và callback Supabase, kiểm tra metadata model từ chính backend rồi mới thử OCR. Nếu quay lui, không chạy hai vùng cùng lúc. Xem [checkpoint WEB-06D](../../docs/web/WEB-06D.md).
+
 ## Hệ thống và giới hạn
 
-`Deploy.ps1` kiểm tra đúng subscription và gọi một cấu hình [Bicep](main.bicep) theo nhóm tài nguyên với [tham số đọc từ môi trường](production.bicepparam). Bicep chỉ khai báo môi trường `fintrace-env` Consumption và hai app trong `fintrace-production`. Không dùng ACR, Log Analytics, IP riêng trả phí hay cấp quyền ARM cho ứng dụng. Không khai báo đích log. Khi gỡ lỗi hãy xem trạng thái revision, sự kiện nền tảng và log trực tiếp đã loại dữ liệu nhạy cảm.
+`Deploy.ps1` kiểm tra đúng subscription và gọi một cấu hình [Bicep](main.bicep) theo nhóm tài nguyên với [tham số đọc từ môi trường](production.bicepparam). Bicep chỉ khai báo môi trường Consumption theo vùng và hai app trong `fintrace-production`. Không dùng ACR, Log Analytics, IP riêng trả phí hay cấp quyền ARM cho ứng dụng. Không khai báo đích log. Khi gỡ lỗi hãy xem trạng thái revision, sự kiện nền tảng và log trực tiếp đã loại dữ liệu nhạy cảm.
 
 | Profile | Next.js | FastAPI | Min / max mỗi app | Tác vụ dài | AI |
 |---|---|---|---|---|---|
-| Portfolio | 0,25 vCPU / 0,5 GiB | 0,75 vCPU / 1,5 GiB | 0 / 1 | Với `-EnableAi` và checkpoint | Chỉ Owner theo cấu hình bàn giao |
+| Portfolio | 0,25 vCPU / 0,5 GiB | 1,5 vCPU / 3 GiB | 0 / 1 | Với `-EnableAi` và checkpoint | Chỉ Owner theo cấu hình bàn giao |
 | DemoDay | 0,5 vCPU / 1 GiB | 1,5 vCPU / 3 GiB | 1 / 1 | Cho phép | Mặc định tắt |
 
-- `fintrace-web` nghe cổng 3000. Ingress chỉ mở HTTPS ra Internet sau bước Open. `fintrace-api` nghe cổng 8000. Ingress luôn nội bộ, cho phép HTTP từ tên ngắn [trong cùng môi trường](https://learn.microsoft.com/en-us/azure/container-apps/connect-apps). Next build và runtime dùng `BACKEND_URL=http://fintrace-api`. Không đặt app không tin cậy chung môi trường. URL web công khai suy ra từ `defaultDomain` và dùng cho Origin, cookie, redirect.
+- `fintrace-web-my` nghe cổng 3000. Ingress chỉ mở HTTPS ra Internet sau bước Open. `fintrace-api-my` nghe cổng 8000. Ingress luôn nội bộ, cho phép HTTP từ tên ngắn [trong cùng môi trường](https://learn.microsoft.com/en-us/azure/container-apps/connect-apps). Next build và runtime dùng `BACKEND_URL=http://fintrace-api-my` ở Malaysia West. Next.js lưu rewrite khi build. Phải build lại đúng hostname nếu thay đổi vùng. Không đặt app không tin cậy chung môi trường. URL web công khai suy ra từ `defaultDomain` và dùng cho Origin, cookie, redirect.
 - [Startup và liveness](https://learn.microsoft.com/en-us/azure/container-apps/health-probes) kiểm tra TCP. Readiness HTTP cho Next là `/readyz`, FastAPI là `/api/health`. Readiness Guest không chứng minh tài khoản hay AI hoạt động. Cooldown cấu hình 300 giây, thời gian giảm replica thực còn phụ thuộc nền tảng. Không dùng probe Next để gọi API.
 - [Single revision](https://learn.microsoft.com/en-us/azure/container-apps/revisions) và max 1 không loại trừ hai revision giao nhau khi cập nhật. **Không cho hai writer cùng phục vụ.** Cô lập ingress frontend, chờ công việc xong rồi thay bản. Chỉ Open khi API có đúng một revision hoạt động. Không sửa cấu hình theo cách cuốn chiếu ngoài quy trình này.
 - OCR trả về job ID. Trên Portfolio, mỗi lần gửi được giữ chỗ và kiểm tra lại quyền ở Supabase. Cache trang hợp lệ được ghi trước khi quyết toán. Khi [Azure giảm replica](https://learn.microsoft.com/en-us/azure/container-apps/scale-app) hoặc [thu hồi container](https://learn.microsoft.com/en-us/azure/container-apps/application-lifecycle-management), mở lại tài liệu để kiểm tra trạng thái và tiếp tục. Trang đang gửi mà chưa rõ phí phải được đối soát, không thử lại. QA gián đoạn không tự phát lại. Không có heartbeat giữ ứng dụng thức. Không bảo đảm chạy hết tác vụ nền nếu đóng trình duyệt. Min 1 trong Demo Day tránh scale-to-zero giữa tác vụ khi người dùng đóng tab. Không bảo vệ khỏi lỗi máy, thay revision hay hết credit. Thử phục hồi từ Supabase và xác nhận ledger trước khi chạy lại. Không tự gửi lại lần chưa rõ phí. AI còn cần quyền và ngân sách trong Admin. Min 1 có thể tốn tiền kể cả không có khách, nên trở lại Portfolio sau buổi demo.
@@ -20,14 +26,14 @@ WEB-06B chỉ chuẩn bị source và kiểm tra đọc. Các lệnh dùng `Appl
 
 1. Xác nhận quyền phân phối tài sản web, PDF, snapshot và model. Kiểm tra quyền với cả đường tải PDF công khai. GHCR phải **private**, gồm cả hai package. Không chuyển sang public chỉ vì source đã công khai. Kiểm lại chi phí lưu trữ và băng thông package trước khi publish.
 2. Xác minh dự án Supabase, migration, RLS, private bucket, UUID Owner, AI tắt và ngân sách trong Admin. Công tắc Deployment và Admin độc lập. Không chạy lại migration đã áp dụng. Giữ một bản sao lưu phù hợp trước đổi schema.
-3. Xác nhận tenant, subscription dự kiến, chính sách vùng, credit, cảnh báo chi phí và quyền cấp phát. Ưu tiên `eastasia`. Chọn `malaysiawest` chỉ cho lần cấp mới khi phù hợp. Không dùng đổi vùng để di chuyển nhóm tài nguyên hiện hữu.
+3. Xác nhận tenant, subscription dự kiến, chính sách vùng, credit, cảnh báo chi phí và quyền cấp phát. Dùng `malaysiawest` cho FinTrace production. Không dùng đổi vùng để di chuyển nhóm tài nguyên hiện hữu.
 4. Dùng Azure CLI đã đăng nhập và Bicep CLI tương thích với [bicepparam](https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/parameter-files). Tại Windows chạy trong PowerShell từ thư mục gốc. Điền ID đã đối chiếu với Portal, không tự lấy subscription đang chọn làm đích. Không đưa credential vào câu lệnh, terminal log hoặc tệp tham số. Không dùng `--debug`.
 
 ```powershell
 $env:AZURE_TENANT_ID = '<tenant-da-xac-minh>'
 $env:AZURE_SUBSCRIPTION_ID = '<subscription-da-xac-minh>'
 $deploy = './infra/aca/Deploy.ps1'
-& $deploy -Action Preflight -Region eastasia
+& $deploy -Region malaysiawest -Action Preflight
 ```
 
 Preflight chỉ đọc. Kiểm tra trạng thái tài khoản, provider, vùng, policy có `listOfAllowedLocations`, quyền sở hữu nhóm qua tag và [quota môi trường](https://learn.microsoft.com/en-us/rest/api/resource-manager/containerapps/usages/list?view=rest-resource-manager-containerapps-2026-01-01). Không mô phỏng hết Azure Policy/RBAC. Quota đã dùng hết vẫn cho cập nhật đúng môi trường đã tồn tại. Cần xác minh Consumption cores, capacity và lớp ingress trực tiếp trên Azure.
@@ -61,26 +67,26 @@ $env:SUPABASE_URL = 'https://<project-ref>.supabase.co'
 foreach ($key in 'GHCR_READ_TOKEN','SUPABASE_PUBLISHABLE_KEY','FINTRACE_SUPABASE_SECRET_KEY') {
     Set-Item "Env:$key" ([Net.NetworkCredential]::new('',(Read-Host $key -AsSecureString)).Password)
 }
-& $deploy -Action Apply -Profile Portfolio -Drained
+& $deploy -Region malaysiawest -Action Apply -Profile Portfolio -Drained
 ```
 
 Apply cần môi trường có sẵn, triển khai Incremental và giữ cả hai app nội bộ. Khi có stack, phải cô lập trước và xác nhận `-Drained`. Gọi lại với cùng bộ tham số tái sử dụng tài nguyên. Nếu thiếu quyền hoặc provisioning lỗi, kiểm tra Deployment operations ở Portal rồi sửa tại chỗ. Không xóa nhóm, môi trường, bucket hoặc volume để thử lại.
 
 1. Kiểm tra FQDN dự kiến, app revisions, registry pull, trần CPU/RAM, secret references, probes, AI tắt và không còn writer cũ. Nếu revision cần thêm thời gian, kiểm tra lại trước Open.
 2. Cấu hình Site URL là HTTPS công khai của frontend, thêm chính xác `https://<web-fqdn>/auth/callback` vào danh sách redirect của Supabase. Giữ Google redirect về `https://<project-ref>.supabase.co/auth/v1/callback`. Owner đăng nhập bằng Chrome cá nhân. Không dùng URL có `.internal.` cho OAuth.
-3. Khi đã xác nhận quyền công khai, chạy `& $deploy -Action Open -Profile Portfolio`. Script kiểm tra digest, profile, revision, trạng thái cổng, rồi mở riêng frontend. Nó kiểm tra URL HTTPS `/readyz` và `/api/health` với tối đa ba GET cho health khi lỗi tạm thời. Đây là lần cố ý đánh thức backend. Nếu mở mới và smoke lỗi, script cố đưa frontend về nội bộ. Nếu quy trình bị hủy, timeout hoặc gặp lỗi, kiểm tra ngay trạng thái ingress trong Portal. Khi cần, chạy Isolate và thử từ mạng ngoài. Không coi restore là chắc chắn.
+3. Khi đã xác nhận quyền công khai, chạy `& $deploy -Region malaysiawest -Action Open -Profile Portfolio`. Script kiểm tra digest, profile, revision, trạng thái cổng, rồi mở riêng frontend. Nó kiểm tra URL HTTPS `/readyz` và `/api/health` với tối đa ba GET cho health khi lỗi tạm thời. Đây là lần cố ý đánh thức backend. Nếu mở mới và smoke lỗi, script cố đưa frontend về nội bộ. Nếu quy trình bị hủy, timeout hoặc gặp lỗi, kiểm tra ngay trạng thái ingress trong Portal. Khi cần, chạy Isolate và thử từ mạng ngoài. Không coi restore là chắc chắn.
 4. Xác minh backend không truy cập công khai, HTTP public chuyển HTTPS, cookie Secure, PKCE, Guest khi dịch vụ cá nhân lỗi, 7 PDF, Replay, Calculator, EF-EG, Range, SSE reconnect và giới hạn upload. Kiểm tra cold start sau khi cả hai replica về 0, Landing không đánh thức API. Đối chiếu usage, GHCR và chi phí thực trước chia sẻ. Không dùng AI trả phí cho smoke mặc định.
 5. Đóng phiên chứa credential sau vận hành. Dùng `Remove-Item` trên đúng biến môi trường nếu cần giữ terminal. Khi thay riêng secret mà template không đổi, [khởi động lại revision](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets) bị ảnh hưởng khi đang cô lập, rồi kiểm tra lại. Không ghi giá trị vào lịch sử phát hành.
 
 ## Đổi profile và rollback
 
-1. Dừng AI trong Admin. Báo thời gian bảo trì, kiểm tra các job, kết quả và snapshot. Chạy `& $deploy -Action Isolate`. Thử từ mạng ngoài để chắc URL cũ đã bị chặn, chờ kết nối và tác vụ còn lại hoàn tất. Xác nhận các khoản phí chưa rõ vẫn giữ nguyên. Không xác minh được trạng thái an toàn thì chưa Apply.
+1. Dừng AI trong Admin. Báo thời gian bảo trì, kiểm tra các job, kết quả và snapshot. Chạy `& $deploy -Region malaysiawest -Action Isolate`. Thử từ mạng ngoài để chắc URL cũ đã bị chặn, chờ kết nối và tác vụ còn lại hoàn tất. Xác nhận các khoản phí chưa rõ vẫn giữ nguyên. Không xác minh được trạng thái an toàn thì chưa Apply.
 2. Ví dụ chuyển sang buổi demo với AI tắt, sau khi đã dừng nhận việc và xác nhận không còn job.
 
 ```powershell
-& $deploy -Action Apply -Profile DemoDay -Drained
+& $deploy -Region malaysiawest -Action Apply -Profile DemoDay -Drained
 # Đối chiếu trạng thái và digest trước Open
-& $deploy -Action Open -Profile DemoDay
+& $deploy -Region malaysiawest -Action Open -Profile DemoDay
 ```
 
 Nếu được phép trả phí, nhập khóa riêng qua `Read-Host -AsSecureString` vào `OPENAI_API_KEY`, thêm `-EnableAi` ở **cả hai** lệnh Apply và Open cho Portfolio hoặc DemoDay và chỉ bật trong Admin khi ngân sách hợp lệ. Tại GitHub, dùng environment secret của production và đánh dấu enable_ai tương ứng. Secret được giữ khi tắt cờ, backend chỉ nhận biến khóa khi cờ bật. Thiếu secret đã cấu hình thì Apply dừng. Muốn quay lại Portfolio, lặp lại Isolate, drain, Apply và Open với `-Profile Portfolio`, giữ `-EnableAi` cho AI Owner. Muốn ngắt ở deployment thì bỏ cờ ở cả hai bước. Để ngắt ngay không cần triển khai, chọn Dừng AI khẩn cấp trong Admin. Luôn truyền cùng `-Region malaysiawest` ở mọi bước nếu đã chọn vùng dự phòng.
