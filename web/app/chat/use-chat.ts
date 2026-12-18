@@ -114,6 +114,7 @@ export function useChat() {
   const [deciding, setDeciding] = useState(false);
 
   const submitLock = useRef(false);
+  const uploadKeys = useRef(new WeakMap<File, string>());
   const [unconfirmed, setUnconfirmed] = useState<string[]>([]);
   const pane = useRef<HTMLDivElement>(null);
   const initialRun = useRef("");
@@ -169,11 +170,9 @@ export function useChat() {
         if (sessionStorage.getItem(draftKey) === sent.question)
           sessionStorage.removeItem(draftKey);
         setUnconfirmed([]);
-        setFiles((old) =>
-          old.filter(
-            (f) => f.name !== pending.files?.[0] || f.size !== pending.size,
-          ),
-        );
+        // A replacement can have identical metadata. Only clear the File actually sent.
+        const keys = uploadKeys.current;
+        setFiles((old) => old.filter((f) => keys.get(f) !== sent.client_key));
         setError("");
       } else if (opening) setUnconfirmed(pending?.files ?? []);
       if (opening || sent) setQuestion(sessionStorage.getItem(draftKey) || "");
@@ -295,10 +294,11 @@ export function useChat() {
     const order = ++requested.current;
     if (review) setSending(true);
     try {
-      const [rows, latest] = await Promise.all([
-        api<ChatSession[]>("/sessions"),
-        session ? api<Run[]>("/sessions/" + session + "/runs") : [],
-      ]);
+      // Read runs last: a late upload can already be in reports, changing the retry scope.
+      const rows = await api<ChatSession[]>("/sessions");
+      const latest = session
+        ? await api<Run[]>("/sessions/" + session + "/runs")
+        : [];
       if (!mounted.current || order !== requested.current || submitLock.current)
         return;
       setSessions(rows);
@@ -665,9 +665,11 @@ export function useChat() {
           previous.signature === signature &&
           previous.files?.[0] === file.name &&
           previous.size === file.size;
+        const client_key = (retry && previous.client_key) || crypto.randomUUID();
+        uploadKeys.current.set(file, client_key);
         const pending: Pending = {
           signature,
-          client_key: retry ? previous.client_key : crypto.randomUUID(),
+          client_key,
           files: files.slice(i).map((f) => f.name),
           size: file.size,
         };

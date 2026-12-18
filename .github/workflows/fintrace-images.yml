@@ -2,8 +2,12 @@ name: FinTrace | Verify and build images
 on:
   workflow_dispatch:
     inputs:
+      frontend_only:
+        description: Build only the frontend for a compatible existing backend
+        type: boolean
+        default: false
       publish:
-        description: Publish both images to PRIVATE GHCR after verification on main
+        description: Publish selected images to PRIVATE GHCR after verification on main
         type: boolean
         default: false
       private_confirmed:
@@ -25,6 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.publish && 'production' || 'verification' }}
     timeout-minutes: 45
+    env:
+      PARTS: ${{ inputs.frontend_only && 'web' || 'api web' }}
     permissions:
       contents: read
       packages: read
@@ -48,7 +54,9 @@ jobs:
             export NEXT_PUBLIC_SUPABASE_URL=https://offline-web06b.supabase.co
             export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=fixture-offline-public
           fi
-          docker build --target cloud -t fintrace-api:test .
+          if [[ "$PARTS" == "api web" ]]; then
+            docker build --target cloud -t fintrace-api:test .
+          fi
           docker build --build-arg NEXT_PUBLIC_FINTRACE_MODE=cloud \
             --build-arg NEXT_PUBLIC_SUPABASE_URL --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY \
             --build-arg BACKEND_URL=http://fintrace-api-my --build-arg WEB_MAX_UPLOAD_BYTES=20971520 \
@@ -56,7 +64,7 @@ jobs:
       - name: Check image contents, non-root processes and offline Guest
         run: |
           set -euo pipefail
-          for part in api web; do
+          for part in $PARTS; do
             img="fintrace-$part:test"
             docker history --no-trunc "$img" > "$RUNNER_TEMP/build-history"
             if grep -qE 'sb_secret_|sk-proj-|BEGIN PRIVATE KEY' "$RUNNER_TEMP/build-history"; then exit 1; fi
@@ -67,18 +75,27 @@ jobs:
               if grep -rlE "sb_secret_[a-zA-Z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{30,}" /app; then exit 1; fi
             '
           done
-          docker run -d --network none --name api \
-            -e SUPABASE_URL=https://offline-web06b.supabase.co -e SUPABASE_PUBLISHABLE_KEY=fixture \
-            -e FINTRACE_SUPABASE_SECRET_KEY=fixture fintrace-api:test
           docker run -d --network none --name web fintrace-web:test
-          trap 'docker rm -f api web' EXIT
-          for i in {1..45}; do
-            if docker exec api python -c 'import httpx; assert httpx.get("http://127.0.0.1:8000/api/health").json()["status"]=="ready"' 2>/dev/null; then break; fi
+          trap 'docker rm -f $PARTS' EXIT
+          if [[ "$PARTS" == "api web" ]]; then
+            docker run -d --network none --name api \
+              -e SUPABASE_URL=https://offline-web06b.supabase.co -e SUPABASE_PUBLISHABLE_KEY=fixture \
+              -e FINTRACE_SUPABASE_SECRET_KEY=fixture fintrace-api:test
+            for i in {1..45}; do
+              if docker exec api python -c 'import httpx; assert httpx.get("http://127.0.0.1:8000/api/health").json()["status"]=="ready"' 2>/dev/null; then break; fi
+              sleep 2
+            done
+            docker exec api python -c 'import httpx; c=httpx.Client(base_url="http://127.0.0.1:8000"); assert len(c.get("/api/documents").json()["items"])==7 and c.post("/api/sessions").status_code==401'
+          fi
+          for i in {1..20}; do
+            if docker exec web node -e 'fetch("http://127.0.0.1:3000/readyz",{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'; then
+              break
+            fi
+            if [[ "$i" == 20 ]]; then echo "::error::Frontend readiness failed"; exit 1; fi
             sleep 2
           done
-          docker exec api python -c 'import httpx; c=httpx.Client(base_url="http://127.0.0.1:8000"); assert len(c.get("/api/documents").json()["items"])==7 and c.post("/api/sessions").status_code==401'
-          docker exec web node -e 'fetch("http://127.0.0.1:3000/readyz").then(r=>{if(!r.ok)process.exit(1)})'
       - name: Smoke Docker Local without Supabase or paid AI
+        if: ${{ !inputs.frontend_only }}
         run: |
           set -euo pipefail
           export COMPOSE_PROJECT_NAME=fintrace-local-smoke
@@ -121,10 +138,10 @@ jobs:
               *) echo "Cannot check package ($status)" >&2; exit 1 ;;
             esac
           }
-          for part in api web; do
+          for part in $PARTS; do
             repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-runtime-$part"
             state=$(visibility "$part")
-            if [[ "$state" == missing ]]; then
+            if [[ "$state" == missing && "$PARTS" == "api web" ]]; then
               # Empty build context, no source, credentials or assets.
               printf 'FROM scratch\nLABEL org.opencontainers.image.title="Visibility check"\n' |
                 docker build -t "$repo:visibility-check" -
@@ -142,7 +159,7 @@ jobs:
             [[ "$status" == 401 || "$status" == 403 ]] || { echo "::error::Anonymous pull not ruled out"; exit 1; }
             echo "$part private before publication"
           done
-          for part in api web; do
+          for part in $PARTS; do
             repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-runtime-$part"
             docker tag "fintrace-$part:test" "$repo:$GITHUB_SHA"
             docker push "$repo:$GITHUB_SHA"
@@ -162,6 +179,6 @@ jobs:
           [[ "$scopes" == "read:packages" ]] || { echo "::error::Expected read:packages only"; exit 1; }
           echo "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_PULL_USER" --password-stdin
           trap 'docker logout ghcr.io >/dev/null' EXIT
-          for part in api web; do
+          for part in $PARTS; do
             docker buildx imagetools inspect "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fintrace-runtime-$part:$GITHUB_SHA" >/dev/null
           done

@@ -2,13 +2,13 @@
 
 **Hỏi đáp có dẫn nguồn trên báo cáo tài chính tiếng Việt**
 
-**[Mở FinTrace](https://wonderful-sand-0384b3900.4.azurestaticapps.net/)** · [Hội thoại mẫu](https://wonderful-sand-0384b3900.4.azurestaticapps.net/#demo) · [Báo cáo mẫu](https://wonderful-sand-0384b3900.4.azurestaticapps.net/#library) · [Không gian làm việc](https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/chat) · [Neural Cloud](https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/graph)
+**[Mở FinTrace](https://wonderful-sand-0384b3900.4.azurestaticapps.net/)** · [Hội thoại mẫu](https://wonderful-sand-0384b3900.4.azurestaticapps.net/#demo) · [Báo cáo mẫu](https://wonderful-sand-0384b3900.4.azurestaticapps.net/#library) · [Không gian làm việc](https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/chat) · [Neural Cloud](https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/graph?guest=1)
 
-Chọn **Khám phá demo** để đọc 5 lượt hỏi đáp có sẵn, kiểm tra phép tính và xem nguồn mà không cần đăng nhập. Trang giới thiệu hoạt động ngay cả khi ứng dụng đang nghỉ. Sau khi bạn mở demo, máy chủ tại Malaysia West có thể cần khoảng một phút để khởi động. Khi thấy **Mở demo đầy đủ**, bạn có thể phát lại hoạt động của các tác nhân, xem đồ thị bằng chứng và mở bản PDF gốc từ HNX.
+Chọn **Khám phá demo** để đọc 5 lượt hỏi đáp có sẵn, kiểm tra phép tính và xem nguồn mà không cần đăng nhập. Trang giới thiệu hoạt động ngay cả khi ứng dụng đang nghỉ. Sau khi bạn mở demo, máy chủ tại Malaysia West có thể cần khoảng một phút để khởi động. Khi thấy **Mở demo đầy đủ**, bạn có thể tiếp tục đúng câu mẫu và giao diện đã chọn, phát lại hoạt động của các tác nhân, xem đồ thị bằng chứng và mở bản PDF gốc từ HNX. Dùng **Mở tài khoản** khi muốn vào không gian riêng.
 
 Bản portfolio chỉ bật AI trả phí cho Owner theo mặc định. Đăng nhập Google cho phép dùng không gian cá nhân. QA trực tiếp và OCR cần được chủ dự án bật và cấp quyền riêng.
 
-Khi có quyền, bạn có thể gửi PDF và câu hỏi trong cùng một lượt Chat. Mở **Xem chi tiết** để theo dõi từng trang. Nếu có trang thiếu, chọn phục hồi hoặc xác nhận dùng phần đã đọc. Khi đủ tài liệu, hệ thống tiếp tục câu hỏi đã lưu. Một tác vụ bị ngắt có thể cần bạn xác nhận tiếp tục. [Xem cách hoạt động và kết quả kiểm thử](docs/web/WEB-06E.md).
+Khi có quyền, bạn có thể gửi PDF và câu hỏi trong cùng một lượt Chat. Mở **Xem chi tiết** để theo dõi từng trang. Nếu có trang thiếu, chọn phục hồi hoặc xác nhận dùng phần đã đọc. Khi đủ tài liệu, hệ thống tiếp tục câu hỏi đã lưu. Nếu tải lại khi đang gửi nhiều PDF, hãy kiểm tra lịch sử và chọn lại tệp còn thiếu trước khi xác nhận. Bản nháp chỉ được giữ trong tab hiện tại. Một tác vụ bị ngắt có thể cần bạn xác nhận tiếp tục. [Xem cách hoạt động và kết quả kiểm thử](docs/web/WEB-06E.md).
 
 Trong ba lần đo từ 0 replica bằng Chrome chưa có cache, trung vị hiển thị nội dung chính là 0,72 giây và câu trả lời mẫu hiện sau 0,13 giây kể từ khi bấm. Chat đầy đủ hiện danh sách hội thoại sau 58–64 giây kể từ lần bấm đó. Kết quả thực tế phụ thuộc mạng và thời gian khởi động máy chủ.
 

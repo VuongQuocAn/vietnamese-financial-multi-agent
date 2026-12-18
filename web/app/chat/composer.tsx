@@ -65,18 +65,8 @@ export function Composer({ chat }: { chat: ChatState }) {
       setError(`Mỗi PDF được phép tối đa ${access.pdf_mb} MiB.`);
       return;
     }
-    setFiles((old) => [
-      ...old,
-      ...items.filter(
-        (f) =>
-          !old.some(
-            (a) =>
-              a.name === f.name &&
-              a.size === f.size &&
-              a.lastModified === f.lastModified,
-          ),
-      ),
-    ]);
+    // Metadata collisions are valid. The server reuses identical PDFs by content.
+    setFiles((old) => [...old, ...items]);
   }
   return (
     <div className="composer-area">

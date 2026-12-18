@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { portfolio } from "@/lib/brand";
 import { ArrowLeft, RefreshCw, WifiOff } from "lucide-react";
 import { AgentIcon } from "./agent-icon";
 import { Brand, Mark } from "./navigation";
@@ -97,11 +98,11 @@ export function WorkspaceStart({ stage }: { stage: Startup }) {
         </div>
       )}
       {process.env.NEXT_PUBLIC_FINTRACE_MODE === "cloud" && (error || stage === "warming") && (
-        <a className="button" href="https://wonderful-sand-0384b3900.4.azurestaticapps.net/#demo" rel="noreferrer">
+        <a className="button" href={portfolio + "/#demo"} rel="noreferrer">
           Đọc hội thoại mẫu ngay
         </a>
       )}
-      <Link className="start-home" href="/" prefetch={false}>
+      <Link className="start-home" href={process.env.NEXT_PUBLIC_FINTRACE_MODE === "cloud" ? portfolio + "/" : "/"} prefetch={false}>
         <ArrowLeft size={16} aria-hidden="true" /> Về trang chủ
       </Link>
     </main>

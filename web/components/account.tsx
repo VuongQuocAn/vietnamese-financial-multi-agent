@@ -13,6 +13,7 @@ import {
 } from "react";
 import { ChevronUp, LogIn, UserRound } from "lucide-react";
 import Link from "next/link";
+import { portfolio } from "@/lib/brand";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { WorkspaceStart, connectWorkspace, type Startup } from "./workspace-start";
@@ -110,6 +111,11 @@ export function useAccount() {
 export function WorkspaceLink({ href, ...props }: ComponentProps<typeof Link> & { href: string }) {
   // Startup also renders the brand link before the provider mounts.
   const account = useContext(Context);
+  // A home transition remounts the account provider. The public landing
+  // also works before the startup screen has established an identity.
+  if (href === "/" && cloud && (!account || account.publicOnly)) {
+    return <Link {...props} href={portfolio + "/"} prefetch={false} />;
+  }
   if (account?.publicOnly && /^\/(chat|documents|graph|evidence)(?:[/?]|$)/.test(href)) {
     href += (href.includes("?") ? "&" : "?") + "guest=1";
   }

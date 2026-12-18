@@ -1,5 +1,5 @@
 // Public readiness only. Never forward cookies, caller headers, query strings or redirects.
-const portfolio = "https://wonderful-sand-0384b3900.4.azurestaticapps.net";
+import { portfolio } from "@/lib/brand";
 
 export async function GET(request: Request) {
   const headers = new Headers({ "Cache-Control": "no-store", Vary: "Origin" });

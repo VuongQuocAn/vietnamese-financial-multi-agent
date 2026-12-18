@@ -26,7 +26,7 @@ const profile = {
 
 async function mockUpload(
   page: Page,
-  interrupt?: "create" | "upload" | "response",
+  interrupt?: "create" | "upload" | "response" | "first" | "tabs",
   hasSession = true,
 ) {
   const docs: {
@@ -49,8 +49,9 @@ async function mockUpload(
     result: null,
   };
   const posts: string[] = [];
-  await page.route("**/auth/session", (r) => r.fulfill({ json: identity }));
-  await page.route("**/api/**", async (r) => {
+  const scope = page.context();
+  await scope.route("**/auth/session", (r) => r.fulfill({ json: identity }));
+  await scope.route("**/api/**", async (r) => {
     const path = new URL(r.request().url()).pathname.slice(4);
     if (r.request().method() === "POST") posts.push(path);
     if (path === "/health") return r.fulfill({ json: { status: "ready" } });
@@ -100,6 +101,8 @@ async function mockUpload(
         raw.split('name="turn"\r\n\r\n')[1].split("\r\n")[0],
       );
       turns.push(turn);
+      if (interrupt === "first" && turns.length === 1) return;
+      if (interrupt === "tabs" && turns.length >= 2) return;
       if (interrupt === "upload" && turns.length === 2) return;
       if (turn.question) {
         run.question = turn.question;
@@ -276,6 +279,94 @@ test("reconnect matches the accepted turn, preserves later edits and allows canc
   await page.getByRole("button", { name: "Hủy câu hỏi" }).click();
   await expect(page.locator(".answer-state")).toHaveText("Đã hủy");
   expect(posts).toEqual(["/documents", "/documents", "/runs/turn/cancel"]);
+});
+
+test("two different PDFs with matching file metadata both reach the server", async ({
+  page,
+}) => {
+  const { turns, input } = await mockUpload(page);
+  await page.goto(origin + "/chat?session=mock");
+  await page.locator("#question").fill(question);
+  for (const bytes of ["%PDF-1.7 A", "%PDF-1.7 B"]) {
+    await input.evaluate((el: HTMLInputElement, bytes) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], "Same.pdf", {
+        type: "application/pdf",
+        lastModified: 1000,
+      }));
+      el.files = transfer.files;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }, bytes);
+  }
+  await expect(page.locator(".pending-file")).toHaveCount(2);
+  await page.locator(".send-btn").click();
+  await expect(page.locator(".pending-qa")).toBeVisible();
+  expect(turns.map((t) => t.question)).toEqual(["", question]);
+  expect(turns[1].documents).toEqual(["1"]);
+});
+
+test("late acknowledgement must not discard a replacement PDF of the same size", async ({
+  page,
+}) => {
+  const { input, pdf, posts } = await mockUpload(page, "response");
+  await page.goto(origin + "/chat?session=mock");
+  await page.locator("#question").fill(question);
+  await input.setInputFiles([pdf("A.pdf"), pdf("B.pdf")]);
+  await page.locator(".send-btn").click();
+  await expect(page.locator(".upload-review")).toBeVisible();
+  await page.getByRole("button", { name: "Bỏ B.pdf" }).click();
+  await input.setInputFiles({ ...pdf("B.pdf"), buffer: Buffer.from("%PDF-1.6") });
+  await expect(page.locator(".pending-file")).toHaveCount(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator(".pending-qa")).toBeVisible();
+  await expect(page.locator(".pending-file")).toHaveCount(1);
+  expect(posts).toEqual(["/documents", "/documents"]);
+});
+
+test("first PDF interrupted before acknowledgement still lists every file", async ({
+  page,
+}) => {
+  const { turns, input, pdf, posts } = await mockUpload(page, "first");
+  await page.goto(origin + "/chat?session=mock");
+  const field = page.locator("#question");
+  await field.fill(question);
+  await input.setInputFiles([pdf("A.pdf"), pdf("B.pdf"), pdf("C.pdf")]);
+  await field.press("Enter");
+  await expect.poll(() => turns.length).toBe(1);
+  await page.reload();
+  await expect(field).toHaveValue(question);
+  await expect(page.locator(".upload-review")).toContainText("A.pdf, B.pdf, C.pdf");
+  await expect(page.locator(".send-btn")).toBeDisabled();
+  expect(posts).toEqual(["/documents"]);
+});
+
+test("duplicated tab retries the same outstanding upload with the original key", async ({
+  page,
+}) => {
+  const { turns, input, pdf } = await mockUpload(page, "tabs");
+  await page.goto(origin + "/chat?session=mock");
+  await page.locator("#question").fill(question);
+  await input.setInputFiles([pdf("A.pdf"), pdf("B.pdf")]);
+  await page.locator(".send-btn").click();
+  await expect.poll(() => turns.length).toBe(2);
+  const popup = page.waitForEvent("popup");
+  await page.evaluate(() => { window.open(location.href); });
+  const copy = await popup;
+  await page.reload();
+  for (const tab of [page, copy]) {
+    await expect(tab.locator(".upload-review")).toContainText("B.pdf");
+    await expect(tab.locator("#question")).toHaveValue(question);
+    await tab.locator('input[type="file"]').setInputFiles(pdf("B.pdf"));
+    await tab.getByRole("button", { name: "Đã kiểm tra tệp" }).click();
+    await expect(tab.locator(".send-btn")).toBeEnabled();
+  }
+  expect(turns).toHaveLength(2);
+  await Promise.all([page, copy].map((tab) => tab.locator(".send-btn").click()));
+  await expect.poll(() => turns.length).toBe(4);
+  expect(turns[2]).toEqual(turns[1]);
+  expect(turns[3]).toEqual(turns[1]);
+  expect(turns[1].documents).toEqual(["1"]);
+  await copy.close();
 });
 
 test("explicit Guest mode never reads personal history even with an account cookie", async ({

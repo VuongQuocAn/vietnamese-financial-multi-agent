@@ -1,4 +1,5 @@
 export const brand = "FinTrace";
+export const portfolio = "https://wonderful-sand-0384b3900.4.azurestaticapps.net";
 export const repository =
   "https://github.com/VuongQuocAn/vietnamese-financial-multi-agent";
 export const demoQuestion =

@@ -349,3 +349,49 @@ def test_shared_document_waits_for_account_and_requires_consent_per_turn(account
     app.tick()
     assert app.store.run(other["id"])["state"] == "queued"
     assert app.backend.reserve.call_count == app.demo.pool.submit.call_count == 2
+
+
+def test_duplicate_tab_upload_and_conflicting_bytes(account, tmp_path):
+    """Two retries of the same pending request share one document, dispatch and QA reserve."""
+    app = account()
+    sid = app.store.create_session()["id"]
+    first, _ = app.upload(sid, 1)
+    pdf = pdfium.PdfDocument.new()
+    pdf.new_page(320, 480).close()
+    path = tmp_path / "sample.pdf"
+    pdf.save(path)
+    pdf.close()
+    raw = path.read_bytes()
+    turn = dict(
+        session=sid,
+        question="So sánh hai tài liệu",
+        model="gpt-6-luna",
+        client_key=str(uuid4()),
+        documents=[first["id"]],
+    )
+
+    def post(marker):
+        return app.client.post(
+            "/api/documents",
+            files={"file": ("sample.pdf", raw + marker, "application/pdf")},
+            data={"turn": json.dumps(turn)},
+        )
+
+    with ThreadPoolExecutor(2) as pool:
+        replies = list(pool.map(post, [b"%A", b"%A"]))
+    assert [r.status_code for r in replies] == [201, 201]
+    a, b = (r.json() for r in replies)
+    assert a["id"] == b["id"] != first["id"] and a["run"] == b["run"]
+    conflict = post(b"%B")
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "idempotency_conflict"
+    assert len(app.store.runs(sid)) == 1
+    assert app.state.jobs.submit.call_count == 2  # one job for each distinct PDF
+    app.stage(first["id"], "ready")
+    app.stage(a["id"], "ready")
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda _: app.tick(), range(2)))
+    app.demo.pool.submit.assert_called_once()
+    run = app.demo.pool.submit.call_args.args[1]
+    assert [r["document"] for r in run["reports"]] == [first["id"], a["id"]]
+    assert app.backend.reserve.call_count == 1 and app.backend.reserve.call_args.args[1] == "qa"
