@@ -26,6 +26,30 @@ def now():
     return datetime.now(UTC).isoformat()
 
 
+def verified_rows(doc):
+    return [
+        row
+        for row in doc.get("pages", [])
+        if row["state"] in ("completed", "cached")
+        and not row.get("sending")
+        and not row.get("error")
+    ]
+
+
+def restore_partial(doc):
+    """Only a previously released pin survives an interrupted recovery."""
+    attempt = (doc.get("latest_result") or {}).get("attempt_id")
+    pin = doc.get("_attempts", {}).get(attempt, {})
+    if (
+        attempt
+        and attempt != doc["job"]["id"]
+        and pin.get("job", {}).get("state") == "completed"
+        and pin.get("coverage", {}).get("partial")
+        and pin["coverage"] == doc.get("coverage")
+    ):
+        doc.update(stage="ready", qa_ready=True, state="completed")
+
+
 class DocumentError(Exception):
     def __init__(self, status, code, message):
         self.status, self.code, self.message = status, code, message
@@ -240,7 +264,9 @@ class DocumentStore:
                 fail(409, "metadata_revision_conflict", "Thông tin đã thay đổi. Hãy tải lại.")
             if doc["job"] and doc["job"]["state"] in ("queued", "processing"):
                 fail(409, "job_active", "Đợi nhận diện metadata hoàn tất trước khi sửa.")
-            if any(p.get("sending") or p["state"] == "uncertain" for p in doc.get("pages", [])):
+            if not (doc.get("job") or {}).get("cache_only") and any(
+                p.get("sending") or p["state"] == "uncertain" for p in doc.get("pages", [])
+            ):
                 fail(
                     409, "unknown_cost", "Cần đối chiếu trang bị gián đoạn trước khi sửa tài liệu."
                 )
@@ -280,6 +306,7 @@ class DocumentStore:
             doc.update(stage="uploaded" if confirmed else "needs_confirmation", qa_ready=False)
             doc["runtime_identity"]["year"] = str(values.reporting_year) if confirmed else None
             doc["latest_result"] = None
+            doc.pop("coverage", None)
             self.save(doc)
             return doc
 

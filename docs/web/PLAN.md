@@ -28,6 +28,7 @@ Bản bàn giao ngày 17/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 | [WEB-06B](WEB-06B.md) | Docker Cloud, Guest độc lập, ACA, GHCR và giám sát | REVIEW | WEB-06A, WEB-06A.1 và WEB-05C |
 | [WEB-06C](WEB-06C.md) | Phát hành công khai Azure Container Apps | REVIEW | WEB-06B |
 | [WEB-06D](WEB-06D.md) | AI riêng cho Owner, OCR theo trang và phục hồi trên Portfolio | REVIEW | WEB-06C |
+| [WEB-06D.1](WEB-06D1.md) | Chẩn đoán OCR, phục hồi và hỏi đáp theo phạm vi đã đọc | IN_PROGRESS | WEB-06D |
 
 Lịch trên là kế hoạch. Chỉ thực thi Goal đang được giao. Tài liệu này không cấp quyền chi tiền, push, merge hoặc mở dịch vụ ra Internet.
 

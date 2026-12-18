@@ -51,7 +51,21 @@ export type Job = {
     } | null;
   };
 };
+export type Coverage = {
+  total_pages: number;
+  verified_pages: number[];
+  missing_pages: number[];
+  partial: boolean;
+};
+
+export function coverageMessage(coverage?: Coverage) {
+  if (!coverage?.partial) return "";
+  return `Chỉ dùng ${coverage.verified_pages.length}/${coverage.total_pages} trang đã xác minh. Thiếu trang PDF ${coverage.missing_pages.join(", ")}. Số liệu trên các trang này có thể ảnh hưởng đến câu trả lời.`;
+}
+
 export type ProcessingPage = {
+  attempts?: { strategy: string; error?: string | null }[];
+  exhausted?: boolean;
   sending?: boolean;
   warnings?: string[];
   pdf_page: number;
@@ -60,6 +74,7 @@ export type ProcessingPage = {
   error?: string | null;
 };
 export type DocumentSummary = {
+  coverage?: Coverage;
   scope?: "personal" | "public";
   display_name?: string;
   size_bytes?: number;
@@ -103,6 +118,7 @@ export const stateLabels: Record<string, string> = {
   needs_metadata: "Cần bổ sung thông tin",
   ready: "Đã nhận diện thông tin",
   qa_ready: "Sẵn sàng hỏi đáp",
+  partial_ready: "Sẵn sàng hỏi đáp một phần",
   paused: "Đã tạm dừng",
   cancelled: "Đã huỷ",
   indexing: "Đang lập chỉ mục",
@@ -125,7 +141,7 @@ export function displayValue(value: Candidate["value"]) {
   if (value === "consolidated") return "Hợp nhất";
   return String(value);
 }
-type Status = Pick<DocumentSummary, "state" | "stage" | "qa_ready">;
+type Status = Pick<DocumentSummary, "state" | "stage" | "qa_ready" | "coverage">;
 export function canEditDocument(
   mode: "local" | "user" | "guest",
   doc: Pick<DocumentSummary, "scope"> | null,
@@ -138,7 +154,10 @@ export function canAsk(doc: Status) {
     : ["completed", "partial"].includes(doc.state);
 }
 export function documentState(doc: Status) {
-  if (doc.stage === "ready") return canAsk(doc) ? "qa_ready" : "indexing";
+  if (doc.stage === "ready") {
+    if (!canAsk(doc)) return "indexing";
+    return doc.coverage?.partial ? "partial_ready" : "qa_ready";
+  }
   return doc.stage || doc.state;
 }
 export function active(doc: Status) {
@@ -165,7 +184,12 @@ export function processingLabel(doc: Document) {
   );
 }
 export function pendingCharge(page: ProcessingPage) {
-  return page.state === "uncertain" || page.sending === true;
+  return page.state === "uncertain" || page.sending === true || page.error === "unknown_cost";
+}
+
+export function canRetryPage(page: ProcessingPage) {
+  return page.state === "failed" && !pendingCharge(page) &&
+    !page.exhausted && page.error !== "strategies_exhausted";
 }
 
 export function workingPage(page: ProcessingPage) {
@@ -173,8 +197,9 @@ export function workingPage(page: ProcessingPage) {
 }
 export function pageProgress(pages: ProcessingPage[] = []) {
   return {
-    done: pages.filter((p) => p.state === "completed" || p.state === "cached")
-      .length,
+    done: pages.filter(
+      (p) => ["completed", "cached"].includes(p.state) && !p.error && !pendingCharge(p),
+    ).length,
     working: pages.filter(workingPage).length,
     issues: pages.filter(
       (p) => p.state === "failed" || p.state === "uncertain",

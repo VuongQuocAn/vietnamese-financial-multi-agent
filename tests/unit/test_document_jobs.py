@@ -514,3 +514,41 @@ def test_cloud_24_pages_concurrent_resume_and_paid_retry(tmp_path, monkeypatch):
         assert amounts.count(Decimal("0.014")) == 1
     finally:
         worker.close()
+
+
+def test_retry_legacy_scan_grid_only_then_stop(tmp_path, monkeypatch):
+    store = DocumentStore(tmp_path / "state")
+    doc, _ = upload(tmp_path, store, 1)
+    key = doc["id"]
+    doc.update(
+        stage="partial",
+        pages=[dict(pdf_page=1, method="vision", state="failed", dpi=200, error="quality")],
+    )
+    doc["job"] = dict(id=str(uuid4()), revision=1, started_at=dj.now(), phase="extraction")
+    doc["_attempts"][doc["job"]["id"]] = dict(key="first", revision=0)
+    store.save(doc)
+    monkeypatch.setattr(
+        dj, "inspect_page", lambda *args: dict(route="vision", reason="scan", geometry={})
+    )
+    monkeypatch.setattr(dj, "render_page", lambda *args: b"image")
+    calls = []
+
+    def reject(self, content, n, image, detail, schema, **kw):
+        calls.append((detail, kw["grid"]))
+        return {"wrong": "private value"}
+
+    monkeypatch.setattr(dj.Luna, "read", reject)
+    jobs = dj.DocumentJobs(store)
+    try:
+        jobs.control(key, "retry", 1)
+        page = wait_for(store, key, "failed")["pages"][0]
+        assert page["error"] == "schema" and page["exhausted"]
+        assert (
+            page["attempts"][0]["reason"] == "quality"
+            and len(page["attempts"][0]["fingerprint"]) == 64
+        )
+        jobs.control(key, "resume")
+        wait_for(store, key, "failed")
+        assert calls == [("original", True)]
+    finally:
+        jobs.close()

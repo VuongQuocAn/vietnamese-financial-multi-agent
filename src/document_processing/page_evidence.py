@@ -32,6 +32,66 @@ class PageOutput(BaseModel):
     complete: bool
 
 
+def _join_ordinals(block):
+    """Recover only a split label before a populated code column. Keep the tail verbatim."""
+    width = len(block.columns)
+    if width < 4 or not re.fullmatch(r"mã\s*số", block.columns[1].strip(), re.I):
+        return None
+    rows = []
+    numbered = 0
+    for row in block.rows:
+        if len(row) == width and not any(row[2:]) and re.fullmatch(r"[IVXL]+\.", row[0]):
+            if not any(c.isalpha() for c in row[1]):
+                return None
+            rows.append([" ".join(row[:2]), "", *row[2:]])
+            continue
+        if (
+            len(row) != width + 1
+            or not re.fullmatch(r"(?:\d+\.)?", row[0])
+            or not any(c.isalpha() for c in row[1])
+            or not re.fullmatch(r"\d{2,3}[a-zA-Z]?", row[2])
+        ):
+            return None
+        numbered += bool(row[0])
+        rows.append([" ".join(filter(None, row[:2])), *row[2:]])
+    return rows if numbered >= 2 else None
+
+
+def _prose_scan(blocks, image_png):
+    """A printed form alone does not establish a statement grid on a notes page."""
+    if not image_png or any(b["type"] == "table" for b in blocks):
+        return False
+    headings = [b["text"] for b in blocks if b["type"] == "heading"]
+    paragraphs = [b["text"] for b in blocks if b["type"] == "paragraph"]
+    if (
+        sum(bool(re.match(r"^\d+\.\d+\.?\s+\D", h)) for h in headings) < 2
+        or sum(len(p) > 100 for p in paragraphs) < 3
+        or re.search(r"\d[.,]\d{3}(?:[.,]\d{3})+|\d{5,}|\t", "\n".join(headings + paragraphs))
+    ):
+        return False
+    # Require long continuous ink lines. Reject separated columns in the page body.
+    with Image.open(io.BytesIO(image_png), formats=["PNG"]) as image:
+        image.thumbnail((1000, 1400))
+        w, h = image.size
+        mask = (
+            image.crop((w // 14, h // 9, w - w // 14, h - h // 16))
+            .convert("L")
+            .point(lambda v: 255 if v < 145 else 0)
+        )
+    long_lines = 0
+    for y, end in _runs(mask.getprojection()[1]):
+        line = mask.crop((0, y, mask.width, end))
+        groups = list(_runs(line.getprojection()[0], max(2, w // 25)))
+        if len(groups) > 1 and groups[-1][0] > mask.width // 2:
+            return False
+        if len(groups) == 1 and groups[0][1] - groups[0][0] > mask.width * 0.7:
+            if end - y > h * 0.05:
+                return False
+            if end - y >= 5:
+                long_lines += 1
+    return long_lines >= 10
+
+
 def _check_table(block, warnings):
     """Reject shape loss. Report suspect content without realigning or filling cells."""
     if not block.rows or len(block.columns) < 2:
@@ -201,6 +261,10 @@ def refined_page(
             blocks.append(dict(type=block.kind, text=block.text, uncertain=False))
             continue
 
+        joined = _join_ordinals(block) if route == "vision" else None
+        if joined:
+            block = block.model_copy(update={"rows": joined})
+            warnings.add("joined_ordinals")
         _check_table(block, warnings)
         key = tuple(tuple(c.strip() for c in row) for row in [block.columns, *block.rows])
         if key in tables:
@@ -219,8 +283,13 @@ def refined_page(
             break
     if tables and not re.search(r"\b(?:vn[đd]|đồng|usd|eur)\b", raw_text, re.I):
         warnings.add("missing_unit")
-    if statement_type in {"B01", "B02", "B03"} and not tables:
-        warnings.add("missing_statement_table")
+    printed = re.search(r"\bB\s*0[123]\s*[-–]?\s*DN\b", raw_text[:600], re.I)
+    if not tables and (printed or statement_type in {"B01", "B02", "B03"}):
+        if route == "vision" and printed and _prose_scan(blocks, image_png):
+            statement_type = None
+            warnings.add("prose_with_form")
+        else:
+            warnings.add("missing_statement_table")
     coordinates = inspection["coordinates"] if route == "native" else {}
     if route == "vision" and tables and image_png:
         coordinates = _scan_cells(blocks, image_png, inspection["geometry"])

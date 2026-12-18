@@ -13,7 +13,7 @@ from ..evidence.refined_import import WEB_UPLOAD_PROJECTION
 from ..tools.hybrid_rag import HybridRAGTool, SearchHybridEvidenceRequest
 from ..tools.hybrid_retrieval import HybridChunkRetrieval
 from .cloud_index import Partition, Report, source_location
-from .document_store import DocumentError, safe_path
+from .document_store import DocumentError, safe_path, verified_rows
 from .report_assets import _lock, filing_alias, index_pages
 from .report_chunks import digest
 
@@ -145,8 +145,30 @@ def build_document_index(store, identifier, attempt, metadata, pages, progress=N
     if attempt not in doc["_attempts"] or metadata != doc["metadata"]["values"]:
         raise ValueError("index_attempt_mismatch")
     pages = sorted(pages, key=lambda page: page["page"])
-    if [p["page"] for p in pages] != list(range(1, doc["page_count"] + 1)) or any(
-        p["document_id"] != alias for p in pages
+    verified = [p["page"] for p in pages]
+    expected = set(range(1, doc["page_count"] + 1))
+    missing = sorted(expected.difference(verified))
+    if (
+        not verified
+        or verified != sorted(expected.intersection(verified))
+        or any(type(p["page"]) is not int or p["document_id"] != alias for p in pages)
+    ):
+        raise ValueError("index_page_identity_mismatch")
+    if missing and (
+        not (
+            doc["_attempts"][attempt]["job"].get("cache_only")
+            or (
+                doc["_attempts"][attempt]["job"].get("recovering")
+                and doc.get("coverage", {}).get("partial")
+                and set(doc["coverage"]["verified_pages"]) < set(verified)
+            )
+        )
+        or verified != [row["pdf_page"] for row in verified_rows(doc)]
+        or any(
+            page.get("status") != "accepted"
+            or any(block.get("uncertain") for block in page["blocks"])
+            for page in pages
+        )
     ):
         raise ValueError("index_page_identity_mismatch")
     target = safe_path(store.root, "eo", identifier, attempt)
@@ -199,6 +221,10 @@ def build_document_index(store, identifier, attempt, metadata, pages, progress=N
                 if p["page"] in notes and any(map(substantive, p["blocks"]))
             }
             coverage = dict(
+                total_pages=doc["page_count"],
+                verified_pages=verified,
+                missing_pages=missing,
+                partial=bool(missing),
                 pages=indexed,
                 notes_indexed=sorted(note_pages),
                 notes_inventory=sorted(notes - note_pages),

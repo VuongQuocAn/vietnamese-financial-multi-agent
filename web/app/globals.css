@@ -305,3 +305,18 @@ dialog::backdrop {
   border-radius: 2px;
   background: #ffcf333d;
 }
+
+.coverage-warning {
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--warning);
+  border-radius: 4px 9px 9px 4px;
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+  color: var(--warning);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.coverage-warning a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

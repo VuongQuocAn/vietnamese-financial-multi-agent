@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from .document_store import safe_path
+from .document_store import restore_partial, safe_path
 from .personal_data import PersonalData
 
 ACTIVE = {"queued", "running", "waiting_document"}
@@ -102,6 +102,7 @@ class Workspace:
             if doc.get("stage") in {"processing", "queued", "indexing"}:
                 doc.update(stage="paused", state="interrupted", qa_ready=False)
                 doc["job"].update(state="interrupted")
+                restore_partial(doc)
                 for page in doc.get("pages", []):
                     if page.get("sending"):
                         page.update(state="uncertain", error="interrupted_request")

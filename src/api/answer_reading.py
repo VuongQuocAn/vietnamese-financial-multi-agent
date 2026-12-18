@@ -290,6 +290,12 @@ def _reading(result):
 def answer_reading(run):
     result = run.get("result") or {}
     if result.get("status") == "blocked":
+        if result.get("coverage_blocked"):
+            return dict(
+                sections=[],
+                sources=[],
+                limitation="Các trang đã xác minh chưa đủ để kết luận. Hãy khôi phục trang còn thiếu hoặc thu hẹp phạm vi câu hỏi.",
+            )
         # Only requested labels describe the missing scope. A reason can contain
         # private tool errors, suggestions, or rejected numerical candidates.
         plan = result.get("outputs") or result.get("obligations") or []

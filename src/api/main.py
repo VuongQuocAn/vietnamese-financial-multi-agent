@@ -285,7 +285,10 @@ def create_app(
             )
             if "stage" in doc:
                 item.update(
-                    stage=doc["stage"], qa_ready=doc["qa_ready"], page_count=doc["page_count"]
+                    stage=doc["stage"],
+                    qa_ready=doc["qa_ready"],
+                    page_count=doc["page_count"],
+                    coverage=doc.get("coverage"),
                 )
             item.update(
                 scope=store.scope(doc["id"]),
@@ -348,7 +351,7 @@ def create_app(
     @app.post("/api/documents/{identifier}/processing/{action}")
     def control(
         identifier: str,
-        action: Literal["pause", "resume", "cancel", "retry", "reprocess"],
+        action: Literal["pause", "resume", "cancel", "retry", "reprocess", "partial"],
         request: Request,
         pdf_page: int | None = Query(None, ge=1),
     ):

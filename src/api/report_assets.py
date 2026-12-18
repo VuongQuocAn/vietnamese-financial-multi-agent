@@ -38,7 +38,9 @@ def report_assets(store, identifier, attempt):
     root = store.root_for(identifier) / "eo" / identifier / attempt
     with _lock:
         if not root.exists():
-            if data.get("config") == "verified-local-import":
+            if data.get("config") == "verified-local-import" or doc["_attempts"][attempt].get(
+                "coverage", {}
+            ).get("partial"):
                 raise ValueError("Thiếu snapshot OCR đã nhập. Khôi phục đúng phiên đã ghim.")
             root.parent.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=root.parent) as temporary:
@@ -246,6 +248,7 @@ class AttachedReports(DocumentResolver):
     def __init__(self, storage, reports):
         self.metadata, self.names, self.index = {}, {}, {}
         self.resolvers, self.hybrids = {}, {}
+        self.partial_coverage = {}
         for report in reports:
             base = (
                 storage.root_for(report["document"]) / "eo"
@@ -255,6 +258,16 @@ class AttachedReports(DocumentResolver):
             root = base / report["document"] / report["attempt"]
             resolver = resolver_at(root)
             alias = report["filing"]
+            ready = root / "ready.json"
+            coverage = json.loads(ready.read_bytes())["coverage"] if ready.exists() else {}
+            if coverage.get("partial"):
+                scope = {
+                    k: coverage[k]
+                    for k in ("partial", "total_pages", "verified_pages", "missing_pages")
+                }
+                self.partial_coverage[alias] = report["coverage"] = scope
+            elif (report.get("coverage") or {}).get("partial"):
+                raise ValueError("missing_partial_snapshot")
             if alias in self.metadata or alias not in resolver.index:
                 raise ValueError(
                     "Hai phiên đính kèm trùng định danh báo cáo hoặc khác phiên đã ghim."

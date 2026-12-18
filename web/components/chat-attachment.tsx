@@ -9,6 +9,8 @@ import {
   api,
   canAsk,
   canEditDocument,
+  coverageMessage,
+  type Coverage,
   pageProgress,
   processingLabel,
   type Document,
@@ -73,6 +75,7 @@ export function attachmentName(
 export default function Attachment({
   id,
   number,
+  coverage,
   onRemove,
   readOnly,
   removeDisabled,
@@ -81,6 +84,7 @@ export default function Attachment({
 }: {
   id: string;
   number: number;
+  coverage?: Coverage;
   onRemove: () => void;
   readOnly?: boolean;
   removeDisabled: boolean;
@@ -114,7 +118,7 @@ export default function Attachment({
         setError("");
         if (d.stage) {
           const { done } = pageProgress(d.pages);
-          const label = processingLabel(d);
+          const label = processingLabel({ ...d, coverage: coverage ?? d.coverage });
           onStatus(
             id,
             d.stage === "processing" && d.pages?.length
@@ -141,7 +145,7 @@ export default function Attachment({
       live = false;
       clearTimeout(timer);
     };
-  }, [id, tick, onStatus]);
+  }, [id, tick, onStatus, coverage]);
   const job = doc?.job as
     | (NonNullable<Document["job"]> & {
         started_at?: string;
@@ -239,7 +243,7 @@ export default function Attachment({
         data-error={!!info.error || doc?.state === "failed"}
       >
         {doc?.stage
-          ? processingLabel(doc)
+          ? processingLabel({ ...doc, coverage: coverage ?? doc.coverage })
           : done
             ? doc?.state === "partial"
               ? "Sẵn sàng hỏi đáp một phần"
@@ -266,6 +270,11 @@ export default function Attachment({
                 : ""}
             </span>
           ) : null}
+          {done && (coverage ?? doc.coverage)?.partial && (
+            <p className="coverage-warning">
+              {coverageMessage(coverage ?? doc.coverage)}
+            </p>
+          )}
           <div className="chat-document-actions">
             <Link
               href={
@@ -357,14 +366,14 @@ export default function Attachment({
           <MetadataForm doc={doc} onSaved={() => setTick((n) => n + 1)} />
         </details>
       )}
-      {job?.error && (
+      {!doc?.stage && job?.error && (
         <p role="status">
           {typeof job.error === "string"
             ? job.error
             : job.error.message + " (" + job.error.code + ")"}
         </p>
       )}
-      {!!job?.page_errors?.length && (
+      {!doc?.stage && !!job?.page_errors?.length && (
         <details>
           <summary>Trang cần xem lại</summary>
           {job.page_errors.map((e) => (

@@ -1,5 +1,6 @@
 import { AnswerFeedback } from "./feedback";
 import { Network } from "lucide-react";
+import Link from "next/link";
 import { stateLabel, type Run } from "@/lib/api";
 import { agents, snapshot } from "@/lib/agent-state";
 import { AgentIcon } from "@/components/agent-icon";
@@ -7,6 +8,7 @@ import { Mark } from "@/components/navigation";
 import { Answer, type Explore } from "@/components/answer";
 import { publicText } from "@/lib/reading";
 import { brand } from "@/lib/brand";
+import { coverageMessage } from "@/lib/documents";
 import type { ChatState } from "./use-chat";
 export function Conversation({
   chat,
@@ -51,6 +53,19 @@ export function Conversation({
                   : stateLabel(status)}
               </span>
             </div>
+            {r.result?.coverage?.map((coverage) => coverage.partial && (
+              <p className="coverage-warning" key={coverage.document}>
+                <strong>Phạm vi câu trả lời</strong> · {coverageMessage(coverage)}{" "}
+                {!r.deleted_documents?.includes(coverage.document) && (
+                  <Link
+                    prefetch={false}
+                    href={`/evidence/${encodeURIComponent(coverage.document)}?page=${coverage.missing_pages[0]}&pane=pdf`}
+                  >
+                    Xem PDF gốc
+                  </Link>
+                )}
+              </p>
+            ))}
             {pending ? (
               <button className="progress-link" onClick={() => explore(r, {})}>
                 {process ? (

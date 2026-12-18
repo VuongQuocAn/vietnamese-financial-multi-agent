@@ -84,6 +84,42 @@ def observed(stage, *, start=True, end=True):
     return decorate
 
 
+class InsufficientCoverage(Exception):
+    """No permission to conclude from a partial snapshot."""
+
+
+def coverage_call(workspace, call, role, prompt, content, schema):
+    coverage = getattr(workspace.resolver, "partial_coverage", {})
+    if not coverage:
+        return call(role, prompt, content, schema)
+    missing = {filing: scope["missing_pages"] for filing, scope in coverage.items()}
+    totals = {filing: scope["total_pages"] for filing, scope in coverage.items()}
+    prompt += (
+        f"\nTổng số trang PDF theo báo cáo: {json.dumps(totals)}."
+        f" Các trang PDF chưa xác minh: {json.dumps(missing)}."
+        " Không coi trang thiếu là số 0, không suy ra báo cáo không có thông tin."
+        " Chỉ kết luận từ các nguồn đã xác minh đáp ứng đủ yêu cầu."
+    )
+    if role not in {"coordinator", "verification"}:
+        return call(role, prompt, content, schema)
+    schema = deepcopy(schema)
+    schema["properties"]["coverage_supported"] = {"type": "boolean"}
+    schema["required"].append("coverage_supported")
+    prompt += (
+        " Đặt coverage_supported=false nếu câu hỏi cần trang thiếu hoặc bao phủ toàn bộ"
+        " báo cáo, kể cả liệt kê đầy đủ, khẳng định không có hoặc cộng dồn chưa đủ nguồn."
+        " Có thể tra trực tiếp một tổng đã công bố hoặc tính từ đủ toán hạng có nguồn."
+        " Khi kiểm chứng, chỉ đặt true nếu bằng chứng đã dẫn đủ phạm vi cho kết luận."
+        " Nếu không chắc, đặt false."
+    )
+    result = call(role, prompt, content, schema)
+    if result.pop("coverage_supported", None) is not True:
+        raise InsufficientCoverage
+    if role == "verification":
+        workspace.coverage_verified = True
+    return result
+
+
 class WebObservation:
     def __init__(self, *args, observer, uploaded_report=False, **kwargs):
         self.observer = observer
@@ -226,6 +262,25 @@ class WebObservation:
         return super().acquire(demands, phase, budget, seeded)
 
     def run(self):
+        try:
+            result = self._run()
+            coverage = getattr(self.workspace.resolver, "partial_coverage", {})
+            if coverage and result["status"] in {"complete", "partial"}:
+                if not getattr(self.workspace, "coverage_verified", False) or not result.get(
+                    "citations"
+                ):
+                    raise InsufficientCoverage
+                for ref in result["citations"]:
+                    scope = coverage.get(ref["filing"])
+                    if scope and ref["page"] not in scope["verified_pages"]:
+                        raise InsufficientCoverage
+            return result
+        except InsufficientCoverage:
+            return dict(
+                status="blocked", answer="", citations=[], obligations=[], coverage_blocked=True
+            )
+
+    def _run(self):
         self.initialize()
         if not self.independent_results:
             return self.run_initialized()
@@ -273,7 +328,7 @@ class WebObservation:
                 " requirements ghi kết luận cần chứng minh và filings. section chỉ ghi tên bảng/biểu mẫu được yêu cầu, để trống khi chỉ nêu chỉ tiêu hoặc trang."
                 " Không đoán giá trị, ID nguồn hoặc số trang. route chung là MH khi có nhiều đầu ra."
             )
-            plan = super().call(role, prompt, content, schema)
+            plan = coverage_call(self.workspace, super().call, role, prompt, content, schema)
             self.output_routes = {
                 g["goal"]: "NR" if g["result"] == "calculation" else g["answer_route"]
                 for g in plan.get("obligations", [])
@@ -294,7 +349,7 @@ class WebObservation:
                 "So alias báo cáo ở nguồn với filings của đúng vế; kiểm riêng cột kỳ. "
                 "Một số so sánh trong báo cáo khác không đáp ứng vế được chỉ định."
             )
-        return super().call(role, prompt, content, schema)
+        return coverage_call(self.workspace, super().call, role, prompt, content, schema)
 
     def aggregate_mh(self, active, proposal, assessment, bound):
         if not self.scoped_requirements:
@@ -414,6 +469,9 @@ class ObservedAgent(WebObservation, EOGraphAgent):
 
 
 class ObservedOutputs(OutputExecutor):
+    def call(self, role, prompt, payload, schema):
+        return coverage_call(self.workspace, super().call, role, prompt, payload, schema)
+
     notify = WebObservation.notify
     acquire = observed("evidence")(OutputExecutor.acquire)
     reason = observed("reasoning")(OutputExecutor.reason)
@@ -523,13 +581,21 @@ class Store:
 
     def reports(self, session):
         with self.lock:
-            return [
+            reports = [
                 dict(row)
                 for row in self.db.execute(
                     "SELECT document,attempt,filing FROM report_sessions WHERE session=? ORDER BY rowid",
                     (session,),
                 )
             ]
+            if hasattr(self, "documents"):
+                for report in reports:
+                    if report["attempt"]:
+                        doc = self.documents.load(report["document"])
+                        pin = doc.get("_attempts", {}).get(report["attempt"], {})
+                        if pin.get("coverage", {}).get("partial"):
+                            report["coverage"] = pin["coverage"]
+            return reports
 
     def report(self, session):
         return next(iter(self.reports(session)), None)
@@ -971,6 +1037,12 @@ class Demo:
                     break
             if reports:
                 result["reports"] = reports
+                if report_hybrid.partial_coverage:
+                    result["coverage"] = [
+                        dict(document=r["document"], **r["coverage"])
+                        for r in reports
+                        if r.get("coverage", {}).get("partial")
+                    ]
                 by_alias = {r["filing"]: r for r in reports}
                 for ref in result.get("citations", []):
                     pin = resolver.index[ref["filing"]]

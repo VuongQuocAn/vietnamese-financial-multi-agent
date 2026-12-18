@@ -318,7 +318,9 @@ def cloud_app(root, assets, factory):
                     )
                     process = (
                         resource == "documents"
-                        and path.endswith(("/process", "/resume", "/retry", "/reprocess"))
+                        and path.endswith(
+                            ("/process", "/resume", "/retry", "/reprocess", "/partial")
+                        )
                     ) or (resource == "attachments" and path.endswith("/retry"))
                     question = resource == "sessions" and path.endswith("/runs")
                     if (upload or process or question) and not user.data.jobs_enabled:

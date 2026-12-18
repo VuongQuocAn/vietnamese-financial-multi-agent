@@ -99,3 +99,9 @@ ARM có thể báo triển khai xong trước khi revision cũ ngừng hoạt đ
 **Giữ Portfolio 0–1 replica.** [Quy tắc scale](https://learn.microsoft.com/en-us/azure/container-apps/scale-app) dựa trên lưu lượng HTTP không đảm bảo hoàn tất công việc nền lúc người dùng rời trang. [Ingress](https://learn.microsoft.com/en-us/azure/container-apps/ingress-overview) giới hạn thời gian phản hồi. Trả job riêng, lưu tiến độ và cache đã kiểm chứng vào Supabase. Đóng luồng SSE theo chu kỳ để trình duyệt nối lại theo mã sự kiện. Không tạo worker, dịch vụ trả phí hay heartbeat giả. Job gián đoạn có thể cần mở lại tài liệu và tiếp tục. Không tự gửi lại tác vụ chưa rõ phí.
 
 **Tách quyền và chi phí.** Backend kiểm tra danh tính, chế độ AI và quyền trước khi sử dụng. Admin có thể tắt toàn bộ, chỉ bật cho Owner hoặc mở thêm cho người đã được duyệt. Đổi quyền không cần đổi revision. Giữ ngân sách theo từng lần gửi OCR bằng giao dịch PostgreSQL, ràng buộc duy nhất theo trang, tối đa bốn trang đồng thời. Không thay đổi EF-EG hay Hybrid H. Xem [bằng chứng WEB-06D](WEB-06D.md).
+
+## WEB-06D.1 · Phục hồi OCR và giới hạn bằng chứng
+
+Giữ định danh cache cho trang đã xác minh. Kiểm SHA, tài liệu, trang và trạng thái trước khi tái sử dụng. Chỉ ghép số thứ tự vào nhãn nếu cột mã và toàn bộ các hàng khớp. Khi mã biểu và nội dung mâu thuẫn, chỉ nhận văn bản thuyết minh nếu cấu trúc đoạn và bố cục ảnh cùng ủng hộ. Lưu mã lỗi, dấu vân tay và lý do chuyển chiến lược. Không lưu phản hồi thô trong snapshot.
+
+Chỉ công bố phạm vi chưa đủ sau thao tác chủ động. Giữ trang PDF gốc và phiên bản truy xuất của từng câu trả lời. Nêu trang thiếu trong ngữ cảnh, yêu cầu xác nhận đủ phạm vi khi lập kế hoạch và kiểm chứng. Không công bố kết luận thiếu nguồn. Phục hồi tạo phiên bản mới khi có thêm trang hợp lệ. Giữ giới hạn gửi, quyền và đối soát cũ. Không thêm dịch vụ hoặc thay đổi cơ sở dữ liệu.

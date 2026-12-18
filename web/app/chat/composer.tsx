@@ -143,6 +143,7 @@ export function Composer({ chat }: { chat: ChatState }) {
                 <Attachment
                   key={r.document}
                   id={r.document}
+                  coverage={r.coverage}
                   session={session}
                   onStatus={onStatus}
                   number={i + 1}

@@ -1,4 +1,4 @@
-import { apiUrl } from "./documents";
+import { apiUrl, type Coverage } from "./documents";
 
 export type ReportPin = { document: string; attempt: string; filing: string };
 export type Citation = {
@@ -42,6 +42,7 @@ export type Proof = {
 };
 export type Result = {
   billing_unknown?: boolean;
+  coverage?: (Coverage & { document: string })[];
   runner?: "hybrid" | "langgraph";
   replay_of?: string;
   detail?: string;
@@ -139,7 +140,7 @@ export type Session = {
   scope?: "personal" | "public";
   updated?: number;
   created?: number;
-  reports?: ReportPin[];
+  reports?: (ReportPin & { coverage?: Coverage })[];
   model?: string;
   id: string;
   title: string;
@@ -203,5 +204,11 @@ export type GraphRun = Pick<Run, "session" | "id" | "reading"> & {
 };
 export function graphLink(session: string, run: GraphRun, index = 0) {
   const ref = run.result?.citations[index];
-  return `/graph?${new URLSearchParams({ session, run: run.id, ...(ref?.report || run.result?.report), ...(ref ? { filing: ref.filing, citation: String(index) } : {}) })}`;
+  const pin = ref?.report || run.result?.report;
+  return `/graph?${new URLSearchParams({
+    session,
+    run: run.id,
+    ...(pin && { document: pin.document, attempt: pin.attempt, filing: pin.filing }),
+    ...(ref && { filing: ref.filing, citation: String(index) }),
+  })}`;
 }

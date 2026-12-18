@@ -128,3 +128,44 @@ def test_scan_anchors_require_unique_paired_rows_and_column_widths():
     assert coords["/blocks/0/table/rows/2/2"][1] == pytest.approx(212 / 1300, abs=0.004)
     assert project([table(rows[:2] + rows[3:])], image_png=png.getvalue())["coordinates"] == {}
     assert project([table(rows)], image_png=None)["coordinates"] == {}
+
+
+def test_ordinal_repair_requires_consistent_code_and_preserves_amount_cells():
+    rows = [
+        ["I.", "Nhóm", "", ""],
+        ["1.", "Tiền", "01", "(1.200)", "-"],
+        ["2.", "Hàng", "02", "0", ""],
+        ["", "Cộng", "10", "(1.200)", ""],
+    ]
+    result = project([table(rows)])
+    assert result["blocks"][0]["table"]["rows"] == [
+        ["I. Nhóm", "", "", ""],
+        ["1. Tiền", "01", "(1.200)", "-"],
+        ["2. Hàng", "02", "0", ""],
+        ["Cộng", "10", "(1.200)", ""],
+    ]
+    assert "joined_ordinals" in result["warnings"]
+    rows[2][0] = "3.000"
+    with pytest.raises(ValueError, match="inconsistent_column_count"):
+        project([table(rows)])
+
+
+def test_numbered_prose_requires_scan_support_and_rejects_column_gaps():
+    blocks = [dict(kind="heading", text="Mẫu số B02-DN", columns=[], rows=[], uncertain=False)]
+    for i in range(3):
+        blocks.append(dict(blocks[0], text=f"1.{i}. Chính sách"))
+        blocks.append(dict(blocks[0], kind="paragraph", text="Nội dung giải thích. " * 9))
+    assert "missing_statement_table" in project(blocks)["warnings"]
+    image = Image.new("L", (1000, 1300), 255)
+    draw = ImageDraw.Draw(image)
+    for y in range(300, 900, 30):
+        draw.text((110, y), "word " * 25, font=ImageFont.load_default(size=15), fill=0)
+
+    def check():
+        buf = io.BytesIO()
+        image.save(buf, format="PNG")
+        return project(blocks, image_png=buf.getvalue())
+
+    assert "prose_with_form" in check()["warnings"]
+    draw.rectangle((500, 300, 700, 900), fill=255)
+    assert "missing_statement_table" in check()["warnings"]

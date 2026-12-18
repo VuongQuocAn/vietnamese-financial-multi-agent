@@ -644,16 +644,47 @@
     background: var(--tint);
     color: var(--accent);
   }
+  .recovery-options,
   .page-issues {
     display: grid;
-    gap: 8px;
-    max-height: 200px;
-    overflow: auto;
     font-size: 13px;
-    padding: 12px;
+    line-height: 1.6;
+  }
+  .recovery-options {
+    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  }
+  .recovery-options > div {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    justify-content: space-between;
+    gap: 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .recovery-options > div:has(.primary) {
+    background: var(--tint);
+    border-color: transparent;
+  }
+  .page-issues {
+    max-height: 340px;
+    overflow: auto;
+    padding: 4px 14px;
     border-radius: 9px;
-    color: var(--danger);
-    background: color-mix(in srgb, var(--danger) 6%, var(--surface));
+    background: color-mix(in srgb, var(--warning) 6%, var(--surface));
+  }
+  .page-issues > div {
+    padding: 8px 0;
+  }
+  .page-issues > div + div {
+    border-top: 1px solid var(--line);
+  }
+  .page-issues .text-link {
+    color: var(--warning);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .text-source {
     display: block;
@@ -772,6 +803,16 @@
     }
     .page-tally progress {
       flex-basis: 100%;
+    }
+    .page-issues {
+      max-height: 60dvh;
+    }
+    .page-issues > div {
+      gap: 6px;
+      padding-block: 12px;
+    }
+    .recovery-options .button {
+      width: 100%;
     }
     .progress-head .form-actions {
       gap: 6px;

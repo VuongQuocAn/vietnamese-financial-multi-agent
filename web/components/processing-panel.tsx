@@ -20,6 +20,8 @@ import {
   active,
   api,
   canAsk,
+  canRetryPage,
+  coverageMessage,
   pageProgress,
   pendingCharge,
   processingLabel,
@@ -60,10 +62,19 @@ const notices: Record<string, string> = {
   authentication: "Không xác thực được với OpenAI. Kiểm tra khoá trên máy chủ.",
   provider_paused:
     "Đã dừng gửi yêu cầu OCR. Hãy xử lý nguyên nhân trước khi tiếp tục.",
-  quality: "Dữ liệu trích xuất chưa đạt yêu cầu kiểm tra.",
+  quality: "Chưa xác minh được dữ liệu OCR. Hãy đối chiếu với PDF gốc.",
+  uncertain_block: "Có vùng nhận diện chưa chắc chắn. Hãy đối chiếu với PDF gốc.",
+  invalid_json: "Kết quả nhận diện bị lỗi định dạng, chưa thể đọc dữ liệu.",
+  schema: "Kết quả nhận diện không đúng cấu trúc cần để kiểm tra.",
+  missing_statement_table: "Chưa nhận diện được bảng số liệu của báo cáo.",
+  table_structure: "Chưa xác định được cấu trúc hàng và cột của bảng.",
+  incomplete_content: "Nội dung nhận diện chưa đầy đủ.",
+  strategies_exhausted: "Không còn phương án OCR tự động phù hợp.",
+  incomplete_pages: "Còn trang chưa xử lý xong.",
+  invalid_state: "Trạng thái tài liệu đã thay đổi. Hãy tải lại trang.",
   network: "Không kết nối được dịch vụ OCR.",
   invalid_output: "Kết quả OCR không đúng định dạng.",
-  truncated: "Kết quả OCR bị ngắt trước khi hoàn tất.",
+  truncated: "Nội dung nhận diện bị ngắt trước khi đọc hết trang.",
   cache_invalid: "Bản lưu trang bị hỏng. Kiểm tra trước khi thử lại trang này.",
   cache_missing: "Không tìm thấy bản lưu của trang đã xử lý.",
   interrupted_request: "Yêu cầu bị gián đoạn. Gửi lại có thể phát sinh phí.",
@@ -134,7 +145,25 @@ function PagePreview({
   );
 }
 
-type Action = "retry" | "resume" | "pause" | "cancel" | "reprocess" | "attach";
+type Action = "retry" | "resume" | "partial" | "pause" | "cancel" | "reprocess" | "attach";
+
+function issueMessage(page: ProcessingPage) {
+  const code = page.error === "strategies_exhausted" ? page.attempts?.at(-1)?.error : page.error;
+  const reason = code && notices[code];
+  if (page.error === "cache_missing") return notices.cache_missing;
+  if (pendingCharge(page)) {
+    const cause = page.error === "network" || page.error === "timeout" ? reason + " " : "";
+    return cause + "Chưa rõ phí OCR. Đã khóa thử lại, cần quản trị viên đối soát.";
+  }
+  return reason || "Chưa xác định được nguyên nhân. Hãy kiểm tra PDF gốc.";
+}
+
+function costNotice(count: number, price?: number) {
+  if (!price) return "Mỗi lần gọi OCR có thể phát sinh thêm phí.";
+  const usd = (n: number) => n.toLocaleString("vi-VN", { maximumFractionDigits: 6 }) + " USD";
+  const estimate = count > 1 ? ` Nếu gọi một lần mỗi trang, dự kiến giữ ${usd(count * price)}.` : "";
+  return `Giữ trước tối đa ${usd(price)} mỗi lần gọi.${estimate} Một trang có thể cần nhiều lần gọi.`;
+}
 
 export function ProcessingPanel({
   doc,
@@ -169,17 +198,28 @@ export function ProcessingPanel({
       : view === "issues"
         ? issues
         : pages;
-  const problem =
-    typeof job?.error === "string"
-      ? notices[job.error] || job.error
-      : job?.error && (notices[job.error.code] || job.error.message);
+  const code = typeof job?.error === "string" ? job.error : job?.error?.code;
+  const problem = code && code !== "incomplete_pages" && (
+    notices[code] || "Chưa hoàn tất xử lý. Hãy kiểm tra tiến độ và các trang bên dưới."
+  );
   const waitingToStart = mode === "user" && stage === "uploaded" && !job;
   const warnings = pages.filter((p) => p.warnings?.length);
   const uncertain = pages.some(pendingCharge);
   const cached = pages.filter((page) => page.state === "cached").length;
-  const canContinue = !uncertain || pages.some((p) =>
-    !pendingCharge(p) && !["completed", "cached"].includes(p.state),
+  const partialReady = ready && doc.coverage?.partial;
+  const canUsePartial = editable && done > 0 && done < doc.page_count &&
+    ["partial", "failed", "paused", "cancelled"].includes(stage || "");
+  const remaining = pages.filter((p) =>
+    p.state === "failed"
+      ? canRetryPage(p) && p.error !== "cache_invalid"
+      : !["completed", "cached"].includes(p.state) && !pendingCharge(p) && !p.exhausted,
   );
+  const canContinue = editable && (waitingToStart || (
+    (partialReady || ["paused", "failed", "partial", "interrupted"].includes(stage || "")) &&
+    (remaining.length > 0 || done === doc.page_count || !pages.length)
+  ));
+  const recovery = canContinue && remaining.length > 0 && (issues.length > 0 || partialReady);
+  const price = access?.ocr_max_usd_per_request;
   async function run(action: Action, page?: ProcessingPage) {
     if (lock.current || mode === "guest" || (!editable && action !== "attach"))
       return;
@@ -188,20 +228,18 @@ export function ProcessingPanel({
       !allowAction("ocr")
     )
       return;
-    if (mode === "user" && page && pendingCharge(page)) return;
+    if (page && !canRetryPage(page)) return;
     if (action === "cancel" && !confirm("Huỷ xử lý báo cáo này?")) return;
     if (
       action === "reprocess" &&
       !confirm("Xử lý lại báo cáo có thể phát sinh phí OCR. Bạn muốn tiếp tục?")
     )
       return;
-    if (
-      page?.state === "uncertain" &&
-      !confirm(
-        `Chưa rõ kết quả lần gọi trước cho trang ${page.pdf_page}. Gửi lại có thể bị tính phí lần nữa. Bạn muốn tiếp tục?`,
-      )
-    )
-      return;
+    if ((action === "resume" && recovery) || action === "retry") {
+      const target = page ? `trang ${page.pdf_page}` : `${remaining.length} trang còn lại`;
+      const fee = costNotice(page ? 1 : remaining.length, price);
+      if (!confirm(`Thử phục hồi ${target}? ${fee} Bạn đồng ý với chi phí OCR phát sinh?`)) return;
+    }
     lock.current = true;
     setSending(true);
     setError("");
@@ -221,8 +259,8 @@ export function ProcessingPanel({
         setFilter("all");
         onChange();
       }
-    } catch (e) {
-      setError((e as Error).message);
+    } catch {
+      setError("Chưa xác nhận được yêu cầu. Hãy tải lại để kiểm tra trạng thái trước khi thử lại.");
     } finally {
       lock.current = false;
       setSending(false);
@@ -291,22 +329,16 @@ export function ProcessingPanel({
               <X size={15} /> Huỷ xử lý
             </button>
           )}
-          {editable &&
-            (waitingToStart ||
-              ["paused", "failed", "partial", "interrupted"].includes(
-                stage || "",
-              )) &&
-            canContinue && (
-              <button
-                className="button primary"
-                disabled={sending}
-                onClick={() => run("resume")}
-              >
-                <Play size={15} />{" "}
-                {waitingToStart ? "Bắt đầu xử lý" : uncertain ? "Tiếp tục trang khác" : "Tiếp tục"}
-              </button>
-            )}
-          {editable && (ready || stage === "cancelled") && !uncertain && (
+          {canContinue && !recovery && (
+            <button
+              className="button primary"
+              disabled={sending}
+              onClick={() => run("resume")}
+            >
+              <Play size={15} /> {waitingToStart ? "Bắt đầu xử lý" : "Tiếp tục"}
+            </button>
+          )}
+          {editable && (ready || stage === "cancelled") && !uncertain && !partialReady && !issues.length && (
             <button
               className="button"
               disabled={sending}
@@ -328,7 +360,7 @@ export function ProcessingPanel({
           </p>
         )
       )}
-      {mode === "user" && editable && job?.vision_pages && !ready ? (
+      {mode === "user" && editable && job?.vision_pages && busy ? (
         <p className="muted">
           {job.vision_pages} trang cần OCR trong lượt này
           {access?.ocr_max_usd_per_request
@@ -343,12 +375,15 @@ export function ProcessingPanel({
       )}
       {problem && <p className="error-message">{problem}</p>}
       {error && <p role="alert">{error}</p>}
+      {partialReady && (
+        <p className="coverage-warning" aria-live="polite">{coverageMessage(doc.coverage)}</p>
+      )}
       {pages.length > 0 && (
         <>
           <div className="page-tally">
             <strong>
               Đã xử lý {done}/{doc.page_count} trang
-              {cached > 0 && ` · ${cached} từ bản lưu`}
+              {" · "}{(done / doc.page_count).toLocaleString("vi-VN", { style: "percent", maximumFractionDigits: 1 })}
             </strong>
             <progress
               aria-label="Số trang đã xử lý"
@@ -380,21 +415,53 @@ export function ProcessingPanel({
               )}
             </div>
           </div>
+          {(canUsePartial || recovery) && (
+            <div className="recovery-options">
+              {canUsePartial && (
+                <div>
+                  <p>
+                    Chỉ lập chỉ mục cho {done} trang đã xác minh, không gọi OCR.
+                    Câu trả lời có thể thiếu thông tin từ {doc.page_count - done} trang còn lại.
+                  </p>
+                  <button className="button primary" disabled={sending} onClick={() => run("partial")}>
+                    <CheckCircle2 size={16} aria-hidden /> Dùng {done} trang đã xử lý
+                  </button>
+                </div>
+              )}
+              {recovery && (
+                <div>
+                  <p>
+                    {done > 0 && `Dùng lại ${done} trang nếu bản lưu hợp lệ. `}
+                    {remaining.length} trang có thể cần OCR. {costNotice(remaining.length, price)}
+                  </p>
+                  <button className="button" disabled={sending} onClick={() => run("resume")}>
+                    <RotateCw size={15} aria-hidden /> Phục hồi tự động ({remaining.length})
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {cached > 0 && (
+            <p className="muted">Đã dùng bản lưu cho {cached} trang, không tính phí OCR.</p>
+          )}
           {issues.length > 0 && (
             <div className="page-issues">
               {issues.map((p) => (
                 <div key={p.pdf_page}>
                   <p>
-                    <strong>Trang {p.pdf_page}</strong> ·{" "}
-                    {pendingCharge(p)
-                      ? mode === "user"
-                        ? "Chưa rõ phí OCR. Trang này đã bị khóa để tránh gửi lại. Hãy liên hệ quản trị viên."
-                        : "Chưa rõ kết quả. Gửi lại có thể phát sinh phí lần nữa."
-                      : p.error
-                        ? notices[p.error] || p.error
-                        : "Chưa trích xuất được dữ liệu."}
+                    <Link
+                      className="text-link"
+                      prefetch={false}
+                      href={`/evidence/${id}?page=${p.pdf_page}&pane=pdf`}
+                    >
+                      <FileText size={15} aria-hidden /> Xem trang {p.pdf_page}
+                    </Link>{" "}
+                    · {issueMessage(p)}
+                    {!!p.attempts?.length && ` Đã thử ${p.attempts.length} lần.`}
+                    {(p.exhausted || p.error === "strategies_exhausted") &&
+                      !pendingCharge(p) && " Đã hết cách phục hồi tự động."}
                   </p>
-                  {editable && !busy && !(mode === "user" && pendingCharge(p)) && (
+                  {editable && !busy && canRetryPage(p) && (
                     <button
                       className="button"
                       disabled={sending}
@@ -433,7 +500,7 @@ export function ProcessingPanel({
                     Trang {p.pdf_page}
                   </Link>{" "}
                   ·{" "}
-                  {p.warnings?.map((code) => notices[code] || code).join(", ")}
+                  {p.warnings?.map((code) => notices[code] || "Đối chiếu dữ liệu OCR").join(", ")}
                 </p>
               ))}
             </details>

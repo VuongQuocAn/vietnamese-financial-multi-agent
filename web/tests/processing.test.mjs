@@ -77,3 +77,37 @@ test("retry keeps the operation key once an uploaded attachment is in the sessio
   assert.notEqual(documents.turnSignature("A?", "model", ["a"]), before);
   assert.notEqual(documents.turnSignature("B?", "model", ["a", "b"]), before);
 });
+
+test("partial QA requires a published index and names missing PDF pages", () => {
+  const coverage = {
+    total_pages: 5,
+    verified_pages: [1, 3, 4],
+    missing_pages: [2, 5],
+    partial: true,
+  };
+  const doc = { stage: "partial", state: "partial", coverage };
+  assert.equal(documents.canAsk(doc), false);
+  const ready = { ...doc, stage: "ready", qa_ready: true };
+  assert.equal(documents.canAsk(ready), true);
+  assert.equal(documents.documentState(ready), "partial_ready");
+  assert.match(documents.coverageMessage(coverage), /3\/5 .*PDF 2, 5/);
+  const full = { ...coverage, partial: false, missing_pages: [] };
+  assert.equal(documents.documentState({ ...ready, coverage: full }), "qa_ready");
+  assert.equal(documents.coverageMessage(full), "");
+});
+
+test("recovery excludes cached, completed, exhausted and unsettled pages", () => {
+  const pages = [
+    { state: "failed" },
+    { state: "completed" },
+    { state: "cached" },
+    { state: "failed", exhausted: true },
+    { state: "failed", error: "strategies_exhausted" },
+    { state: "failed", error: "unknown_cost" },
+    { state: "uncertain" },
+    { state: "failed", sending: true },
+    { state: "completed", sending: true },
+  ];
+  assert.deepEqual(pages.filter(documents.canRetryPage), [pages[0]]);
+  assert.equal(documents.pageProgress(pages).done, 2);
+});
