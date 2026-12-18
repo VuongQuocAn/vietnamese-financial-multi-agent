@@ -10,7 +10,7 @@ Bản portfolio chỉ bật AI trả phí cho Owner theo mặc định. Đăng n
 
 Khi có quyền, bạn có thể gửi PDF và câu hỏi trong cùng một lượt Chat. Mở **Xem chi tiết** để theo dõi từng trang. Nếu có trang thiếu, chọn phục hồi hoặc xác nhận dùng phần đã đọc. Khi đủ tài liệu, hệ thống tiếp tục câu hỏi đã lưu. Nếu tải lại khi đang gửi nhiều PDF, hãy kiểm tra lịch sử và chọn lại tệp còn thiếu trước khi xác nhận. Bản nháp chỉ được giữ trong tab hiện tại. Một tác vụ bị ngắt có thể cần bạn xác nhận tiếp tục. [Xem cách hoạt động và kết quả kiểm thử](docs/web/WEB-06E.md).
 
-Trong ba lần đo từ 0 replica bằng Chrome chưa có cache, trung vị hiển thị nội dung chính là 0,72 giây và câu trả lời mẫu hiện sau 0,13 giây kể từ khi bấm. Chat đầy đủ hiện danh sách hội thoại sau 58–64 giây kể từ lần bấm đó. Kết quả thực tế phụ thuộc mạng và thời gian khởi động máy chủ.
+Trong [lần kiểm tra v1.0.0](docs/web/WEB-07A.md), trang giới thiệu hiện nội dung chính sau 0,54–0,82 giây qua ba lượt mở bằng Chrome sạch. Từ khi bấm **Khám phá demo** ở một lượt khởi động lạnh, câu trả lời mẫu hiện sau 0,09 giây và Chat đầy đủ dùng được sau khoảng 66 giây. Thời gian thực tế phụ thuộc mạng và quá trình khởi động máy chủ.
 
 FinTrace giúp người đọc lần theo một con số từ câu trả lời đến ô dữ liệu nguồn và trang báo cáo gốc. Với câu hỏi so sánh doanh thu hai năm, bạn có thể xem các giá trị đầu vào, phép tính, trích dẫn và trang PDF gốc trong cùng phiên làm việc.
 
