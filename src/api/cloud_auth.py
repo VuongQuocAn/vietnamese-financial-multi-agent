@@ -322,7 +322,9 @@ def cloud_app(root, assets, factory):
                             ("/process", "/resume", "/retry", "/reprocess", "/partial")
                         )
                     ) or (resource == "attachments" and path.endswith("/retry"))
-                    question = resource == "sessions" and path.endswith("/runs")
+                    question = (resource == "sessions" and path.endswith("/runs")) or (
+                        resource == "runs" and path.endswith("/continue")
+                    )
                     if (upload or process or question) and not user.data.jobs_enabled:
                         raise HTTPException(
                             403,

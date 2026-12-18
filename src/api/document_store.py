@@ -76,6 +76,7 @@ class DocumentStore:
     def __init__(self, root: Path, *, max_upload_bytes=50 * 1024 * 1024, max_pages=200):
         self.root = root.absolute()
         self.lock = RLock()
+        self.phase_listeners = {}
         self.max_upload_bytes, self.max_pages = max_upload_bytes, max_pages
         safe_path(self.root).mkdir(parents=True, exist_ok=True)
         safe_path(self.root, "documents").mkdir(exist_ok=True)
@@ -155,9 +156,15 @@ class DocumentStore:
                 continue
 
     def public(self, document):
-        return {key: value for key, value in document.items() if not key.startswith("_")} | {
-            "scope": self.scope(document["id"])
-        }
+        public = {key: value for key, value in document.items() if not key.startswith("_")}
+        public["scope"] = self.scope(document["id"])
+        if document.get("qa_ready") and document.get("job"):
+            counts = document.get("_index", {}).get("counts", {})
+            public["job"] = dict(
+                document["job"],
+                counts={k: counts[k] for k in ("nodes", "edges", "facts", "chunks") if k in counts},
+            )
+        return public
 
     def file(self, identifier):
         doc = self.load(identifier)
@@ -251,6 +258,7 @@ class DocumentStore:
             job=None,
             latest_result=None,
             limits=dict(max_upload_bytes=self.max_upload_bytes, max_pages=self.max_pages),
+            _processing_attempt=str(uuid4()),
             _original_pdf=f"documents/{identifier}/original.pdf",
             _attempts={},
         )

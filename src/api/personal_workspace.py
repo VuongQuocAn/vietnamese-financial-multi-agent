@@ -54,6 +54,8 @@ class Workspace:
         self.qa_cap = Decimal(os.getenv("FINTRACE_QA_USD", "0.05"))
         self.updated = {}
         self.loaded = set()
+        self.pending = {}
+        self.active_qa = None
         self.feedback = {}
         self.snapshots = {}
 
@@ -63,7 +65,7 @@ class Workspace:
                 self.jobs.active
                 or self.jobs.queue
                 or self.store.db.execute(
-                    "SELECT 1 FROM runs WHERE state IN ('queued','running','waiting_document')"
+                    "SELECT 1 FROM runs WHERE state IN ('queued','running')"
                 ).fetchone()
             )
 
@@ -100,7 +102,8 @@ class Workspace:
                             f.write(archive.read(item))
             doc["display_name"] = row["display_name"]
             if doc.get("stage") in {"processing", "queued", "indexing"}:
-                doc.update(stage="paused", state="interrupted", qa_ready=False)
+                stage = "cancelled" if doc["job"].get("stop_requested") == "cancel" else "paused"
+                doc.update(stage=stage, state="interrupted", qa_ready=False)
                 doc["job"].update(state="interrupted")
                 restore_partial(doc)
                 for page in doc.get("pages", []):
@@ -187,6 +190,8 @@ class Workspace:
             for row in self.data.rows("conversations"):
                 key, payload = row["id"], row["payload"]
                 self.updated[key] = payload["updated"]
+                if payload.get("waiting_run"):
+                    self.pending[key] = payload["waiting_run"]
                 store.db.execute(
                     "UPDATE sqlite_sequence SET seq=max(seq,?) WHERE name='events'",
                     (payload.get("last_seq", 0),),
@@ -226,6 +231,10 @@ class Workspace:
                 )
                 sync_attachment(store, self.docs.load(key))
         store.personal = self
+        # Restore only explicitly pending conversations. Old interrupted and already
+        # admitted QA are never resumed on login, even after an ambiguous billing outcome.
+        for key in self.pending:
+            self.load_history(key)
 
     def load_history(self, key):
         store = self.store
@@ -237,7 +246,8 @@ class Workspace:
             for row in self.data.rows("messages", conversation_id=key):
                 message = row["payload"]
                 run = message["run"]
-                if run["state"] in ACTIVE:
+                waiting = run["state"] == "waiting_document" and self.pending.get(key) == row["id"]
+                if run["state"] in ACTIVE and not waiting:
                     run["state"] = "interrupted"
                 store.db.execute(
                     """INSERT INTO runs(id,session,client_key,question,resolved,state,created,result,presentation,reports,model,document,attempt,filing)
@@ -281,6 +291,9 @@ class Workspace:
             uploads = [
                 dict(r) for r in db.execute("SELECT * FROM chat_uploads WHERE session=?", (key,))
             ]
+            pending = db.execute(
+                "SELECT id FROM runs WHERE session=? AND state='waiting_document'", (key,)
+            ).fetchone()
             updated = time.time()
             self.data.save(
                 "conversations",
@@ -291,6 +304,7 @@ class Workspace:
                         created=row["created"],
                         model=row["model"],
                         updated=updated,
+                        waiting_run=pending["id"] if pending else None,
                         last_seq=db.execute("SELECT COALESCE(MAX(seq),0) FROM events").fetchone()[
                             0
                         ],
@@ -330,15 +344,14 @@ class Workspace:
             budget=self.budget,
         ):
             raise HTTPException(409, "Lượt hỏi đã được tiếp nhận.")
+        self.active_qa = run["id"]
 
-    def cancel_waiting(self, key, reason):
-        self.store.update(
-            key,
-            state="technical_failure",
-            result={"status": "technical_failure", "answer": "", "detail": reason},
-        )
-        self.store.event(key, dict(stage="final", phase="error", status="technical_failure"))
-        self.save_run(key)
+    def settle_qa(self, key, amount, **fields):
+        try:
+            self.data.settle(key, amount, **fields)
+        finally:
+            if self.active_qa == key:
+                self.active_qa = None
 
     def finish(self, key, budget):
         run = self.store.run(key)
@@ -349,7 +362,7 @@ class Workspace:
         try:
             self.save_run(key)
         finally:
-            self.data.settle(
+            self.settle_qa(
                 key,
                 budget.total if budget else None,
                 status="unknown"
@@ -496,9 +509,10 @@ class Workspace:
                 if self.snapshots.get(key):
                     paths.append(self.snapshots[key])
                 for item in db.execute(
-                    "SELECT id FROM runs WHERE state='waiting_document' AND document=?", (key,)
+                    "SELECT id FROM runs WHERE state='waiting_document' AND (document=? OR instr(reports,?))",
+                    (key, key),
                 ).fetchall():
-                    self.cancel_waiting(item["id"], "Tài liệu nguồn đã bị xóa.")
+                    self.store.cancel_waiting(item["id"], "Tài liệu nguồn đã bị xóa.")
                 doc = self.docs.load(key)
                 # Persist intent first. On restart finish both deletions before hydrating any bytes.
                 self.data.save(

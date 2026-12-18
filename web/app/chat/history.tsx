@@ -1,6 +1,7 @@
 import { AccountButton, useAccount } from "@/components/account";
 import { ManageItem } from "@/components/manage-item";
 import { publicText } from "@/lib/reading";
+import { processing, type ChatSession } from "./background-jobs";
 import { useState } from "react";
 import Link from "next/link";
 import {
@@ -11,13 +12,53 @@ import {
   SquarePen,
   X,
   MessageCircle,
+  ScanLine,
+  CircleAlert,
+  CheckCircle2,
   House,
 } from "lucide-react";
 import { Brand, ThemeButton } from "@/components/navigation";
 import type { ChatState } from "./use-chat";
-import { deletedSource, graphLink, type Session } from "@/lib/api";
+import { deletedSource, graphLink } from "@/lib/api";
 
-function group(s: Session) {
+function Status({ session }: { session: ChatSession }) {
+  const reports = session.reports ?? [];
+  const job = reports.find(processing);
+  if (job) {
+    const tally =
+      job.page_count && job.completed_pages != null
+        ? " " + job.completed_pages + "/" + job.page_count + " trang"
+        : "";
+    return (
+      <ScanLine
+        role="img"
+        aria-label={"Đang xử lý PDF" + tally}
+        className="pdf-working"
+        size={17}
+      />
+    );
+  }
+  if (reports.some((r) => (r.stage && !r.qa_ready) || r.coverage?.partial))
+    return (
+      <CircleAlert
+        role="img"
+        aria-label="Báo cáo cần kiểm tra"
+        className="pdf-attention"
+        size={17}
+      />
+    );
+  if (reports.some((r) => r.qa_ready))
+    return (
+      <CheckCircle2
+        role="img"
+        aria-label="Báo cáo sẵn sàng"
+        className="pdf-finished"
+        size={16}
+      />
+    );
+  return <MessageCircle size={15} />;
+}
+function group(s: ChatSession) {
   if (s.scope === "public") return "Hội thoại mẫu";
   const stamp = s.updated ?? s.created;
   if (!stamp) return "Khác";
@@ -51,7 +92,7 @@ export function History({
     setError,
     current,
   } = chat;
-  const { mode } = useAccount();
+  const { mode, publicOnly } = useAccount();
   const [filter, search] = useState("");
   const rows = sessions.filter((s) =>
     publicText(s.title, "Hội thoại về báo cáo")
@@ -96,7 +137,9 @@ export function History({
           href={
             session && !chat.readOnly
               ? "/documents?session=" + session
-              : "/documents"
+              : publicOnly
+                ? "/documents?guest=1"
+                : "/documents"
           }
         >
           <FolderOpen size={18} />
@@ -146,7 +189,7 @@ export function History({
                     pickSession(s.id).catch((e) => setError(e.message));
                 }}
               >
-                <MessageCircle size={15} />
+                <Status session={s} />
                 <span>
                   {publicText(s.title, "Hội thoại về báo cáo")}
                   {s.scope === "personal" && (s.updated || s.created) && (

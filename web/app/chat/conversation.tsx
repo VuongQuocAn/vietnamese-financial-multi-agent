@@ -1,4 +1,5 @@
 import { AnswerFeedback } from "./feedback";
+import Attachment, { Uploading } from "@/components/chat-attachment";
 import { Network } from "lucide-react";
 import Link from "next/link";
 import { stateLabel, type Run } from "@/lib/api";
@@ -19,7 +20,8 @@ export function Conversation({
   explore: (run: Run, selection: Explore) => void;
   open: (run: Run, n: number) => void;
 }) {
-  const { pane, trackScroll, runs, selected, events, sending, question } = chat;
+  const { pane, trackScroll, runs, selected, events, submitting, question } =
+    chat;
   const { last, obligations, retrieved } = snapshot(events);
   const active = agents.find(([id]) => id === last?.stage);
   return (
@@ -50,23 +52,62 @@ export function Conversation({
               <span className={"answer-state " + status} role="status">
                 {pending && selected === r.id && !chat.connected
                   ? "Đang kết nối lại…"
-                  : stateLabel(status)}
+                  : r.result?.cancelled
+                    ? "Đã hủy"
+                    : stateLabel(status)}
               </span>
             </div>
-            {r.result?.coverage?.map((coverage) => coverage.partial && (
-              <p className="coverage-warning" key={coverage.document}>
-                <strong>Phạm vi câu trả lời</strong> · {coverageMessage(coverage)}{" "}
-                {!r.deleted_documents?.includes(coverage.document) && (
-                  <Link
-                    prefetch={false}
-                    href={`/evidence/${encodeURIComponent(coverage.document)}?page=${coverage.missing_pages[0]}&pane=pdf`}
-                  >
-                    Xem PDF gốc
-                  </Link>
+            {r.result?.coverage?.map(
+              (coverage) =>
+                coverage.partial && (
+                  <p className="coverage-warning" key={coverage.document}>
+                    <strong>Phạm vi câu trả lời</strong> ·{" "}
+                    {coverageMessage(coverage)}{" "}
+                    {!r.deleted_documents?.includes(coverage.document) && (
+                      <Link
+                        prefetch={false}
+                        href={`/evidence/${encodeURIComponent(coverage.document)}?page=${coverage.missing_pages[0]}&pane=pdf`}
+                      >
+                        Xem PDF gốc
+                      </Link>
+                    )}
+                  </p>
+                ),
+            )}
+            {status === "technical_failure" &&
+            typeof r.result?.cancelled === "boolean" ? (
+              <p role="status">{r.result.detail}</p>
+            ) : status === "waiting_document" ? (
+              <div className="pending-qa">
+                <p role="status">
+                  {!chat.connected
+                    ? "Đang kết nối lại để kiểm tra câu hỏi…"
+                    : chat.partialRun === r.id
+                      ? "Tài liệu chưa đủ trang. Chọn dùng phần đã xác minh hoặc phục hồi trước khi hỏi."
+                      : "Đã lưu câu hỏi. FinTrace sẽ trả lời khi tài liệu sẵn sàng."}
+                </p>
+                {!chat.readOnly && (
+                  <>
+                    {chat.partialRun === r.id && (
+                      <button
+                        className="primary"
+                        disabled={chat.deciding}
+                        onClick={() => chat.decide(r, "continue")}
+                      >
+                        Hỏi trên phần đã xác minh
+                      </button>
+                    )}
+                    <button
+                      className="chat-secondary"
+                      disabled={chat.deciding}
+                      onClick={() => chat.decide(r, "cancel")}
+                    >
+                      Hủy câu hỏi
+                    </button>
+                  </>
                 )}
-              </p>
-            ))}
-            {pending ? (
+              </div>
+            ) : pending ? (
               <button className="progress-link" onClick={() => explore(r, {})}>
                 {process ? (
                   <AgentIcon
@@ -121,40 +162,79 @@ export function Conversation({
             {chat.scope?.scope === "personal" &&
               r.state === "done" &&
               r.result && <AnswerFeedback run={r} />}
-            <details className="run-detail">
-              <summary>Chi tiết lượt {i + 1}</summary>
-              {r.resolved && r.resolved !== r.question && (
-                <p>
-                  Câu hỏi đủ nghĩa ·{" "}
-                  {publicText(r.resolved, "Câu hỏi về báo cáo")}
-                </p>
-              )}
-              {r.model || "gpt-4o-mini"}{" "}
-              {r.result?.api && (
-                <>
-                  {" "}
-                  · {r.result.route} ·{" "}
-                  {r.result.api
-                    .reduce((n, a) => n + (a.usage?.total_tokens || 0), 0)
-                    .toLocaleString("vi-VN")}{" "}
-                  token ·{" "}
-                  {r.result.api.length &&
-                  r.result.api.every((a) => a.cost_usd != null)
-                    ? r.result.api
-                        .reduce((n, a) => n + Number(a.cost_usd), 0)
-                        .toFixed(6) + " USD ước tính"
-                    : "Chi phí chưa xác định"}{" "}
-                  · {r.result.seconds?.toFixed(1)} s
-                </>
-              )}
-            </details>
+            {status !== "waiting_document" && (
+              <details className="run-detail">
+                <summary>Chi tiết lượt {i + 1}</summary>
+                {r.resolved && r.resolved !== r.question && (
+                  <p>
+                    Câu hỏi đủ nghĩa ·{" "}
+                    {publicText(r.resolved, "Câu hỏi về báo cáo")}
+                  </p>
+                )}
+                {r.model || "gpt-4o-mini"}{" "}
+                {r.result?.api && (
+                  <>
+                    {" "}
+                    · {r.result.route} ·{" "}
+                    {r.result.api
+                      .reduce((n, a) => n + (a.usage?.total_tokens || 0), 0)
+                      .toLocaleString("vi-VN")}{" "}
+                    token ·{" "}
+                    {r.result.api.length &&
+                    r.result.api.every((a) => a.cost_usd != null)
+                      ? r.result.api
+                          .reduce((n, a) => n + Number(a.cost_usd), 0)
+                          .toFixed(6) + " USD ước tính"
+                      : "Chi phí chưa xác định"}{" "}
+                    · {r.result.seconds?.toFixed(1)} s
+                  </>
+                )}
+              </details>
+            )}
           </article>
         );
       })}
-      {sending && question.trim() && (
-        <p className="pending-send" role="status">
-          Đang gửi câu hỏi…
-        </p>
+      {submitting && question.trim() && (
+        <div className="pending-send" role="status">
+          <div className="question-bubble">{question}</div>
+          <small>Đang gửi câu hỏi…</small>
+        </div>
+      )}
+      {(!!chat.scope?.reports?.length ||
+        (submitting && !!chat.files.length)) && (
+        <section
+          key={chat.session}
+          className="inline-pdfs"
+          aria-label="Báo cáo trong hội thoại"
+        >
+          {chat.scope?.reports?.map((r, i) => (
+            <Attachment
+              key={r.document}
+              pin={r}
+              stream={i < 2}
+              session={chat.session}
+              readOnly={chat.readOnly}
+              revision={chat.revision}
+              onStatus={chat.onStatus}
+              onAction={chat.resumeObservation}
+              removeDisabled={chat.sending || chat.busy || chat.loading}
+              onRemove={() => chat.removeReport(r.document)}
+            />
+          ))}
+          {submitting &&
+            chat.files.map((file, i) => (
+              <Uploading
+                key={i}
+                file={file}
+                current={chat.uploading?.file === file}
+                percent={
+                  chat.uploading?.file === file
+                    ? chat.uploading.percent
+                    : undefined
+                }
+              />
+            ))}
+        </section>
       )}
     </div>
   );

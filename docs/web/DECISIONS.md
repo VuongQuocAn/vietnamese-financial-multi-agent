@@ -105,3 +105,9 @@ ARM có thể báo triển khai xong trước khi revision cũ ngừng hoạt đ
 Giữ định danh cache cho trang đã xác minh. Kiểm SHA, tài liệu, trang và trạng thái trước khi tái sử dụng. Chỉ ghép số thứ tự vào nhãn nếu cột mã và toàn bộ các hàng khớp. Khi mã biểu và nội dung mâu thuẫn, chỉ nhận văn bản thuyết minh nếu cấu trúc đoạn và bố cục ảnh cùng ủng hộ. Lưu mã lỗi, dấu vân tay và lý do chuyển chiến lược. Không lưu phản hồi thô trong snapshot.
 
 Chỉ công bố phạm vi chưa đủ sau thao tác chủ động. Giữ trang PDF gốc và phiên bản truy xuất của từng câu trả lời. Nêu trang thiếu trong ngữ cảnh, yêu cầu xác nhận đủ phạm vi khi lập kế hoạch và kiểm chứng. Không công bố kết luận thiếu nguồn. Phục hồi tạo phiên bản mới khi có thêm trang hợp lệ. Giữ giới hạn gửi, quyền và đối soát cũ. Không thêm dịch vụ hoặc thay đổi cơ sở dữ liệu.
+
+## WEB-06E · Điểm vào công khai, xử lý riêng theo hội thoại
+
+Chọn trang tĩnh Free tách khỏi hai container có thể ngủ. Không chuyển OAuth sang miền này. Chỉ GET health chia sẻ trạng thái sẵn sàng cho đúng origin, không cho cookie. Mở mẫu đầy đủ bằng tham số Guest để tránh hiện lịch sử trên máy đã đăng nhập. Không đặt PDF hay vết gọi nội bộ trên CDN.
+
+Giữ một backend ghi. Câu hỏi kèm PDF lưu ở lượt chờ cùng hội thoại và phạm vi tài liệu. Gắn khóa yêu cầu trước khi gửi, kiểm tra quyền và ngân sách trước QA. Xác nhận từng lượt nếu dùng tài liệu thiếu. SSE chỉ truyền trạng thái, không dùng kết nối lại để gửi lại thao tác trả phí. Không thêm migration, thay thuật toán tài chính hoặc bật AI công khai.

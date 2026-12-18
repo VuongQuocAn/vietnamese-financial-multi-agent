@@ -219,7 +219,9 @@ class PersonalData:
             if kind == "qa"
             else "Không đủ hạn mức OCR tháng này.",
         }
-        raise HTTPException(429, detail.get(result, "Chưa thể giữ chỗ cho tác vụ."))
+        error = HTTPException(429, detail.get(result, "Chưa thể giữ chỗ cho tác vụ."))
+        error.limit_code = result if result in {"budget", "quota"} else None
+        raise error
 
     def settle(
         self, request_id, amount: Decimal | None, *, status="completed", tokens=0, units=None

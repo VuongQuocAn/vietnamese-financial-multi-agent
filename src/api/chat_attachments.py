@@ -123,45 +123,94 @@ def advance_attachments(demo, documents):
                     "UPDATE attachments SET stage='error',error=? WHERE document=?",
                     (f"Không mở được EF-EG/chỉ mục ({type(exc).__name__}).", document),
                 )
-    # Claim once after the index transaction. Only this worker dispatches waiting turns.
-    with store.lock, store.db, documents.store.lock:
-        personal = getattr(store, "personal", None)
-        if personal:
-            waiting = store.db.execute(
-                "SELECT id,document FROM runs WHERE state='waiting_document'"
-            ).fetchall()
-            for record in waiting:
-                if documents.store.load(record["document"]).get("stage") in {
-                    "failed",
-                    "partial",
-                    "cancelled",
-                    "paused",
-                }:
-                    personal.cancel_waiting(
-                        record["id"],
-                        "Tài liệu đã dừng xử lý. Hãy kiểm tra tài liệu và gửi lại câu hỏi.",
-                    )
-        pending = store.db.execute(
-            "SELECT r.id,a.attempt,a.filing FROM runs r JOIN attachments a ON r.document=a.document WHERE r.state='waiting_document' AND a.stage='ready'"
-        ).fetchall()
-        accepted = []
-        for r in pending:
-            target = store.run(r["id"])["document"]
-            current = documents.store.load(target)
-            if "stage" in current and (
-                not current["qa_ready"] or current["latest_result"]["attempt_id"] != r["attempt"]
-            ):
-                continue
-            if personal:
-                try:
-                    personal.reserve(store.run(r["id"]))
-                except HTTPException as exc:
-                    personal.cancel_waiting(r["id"], exc.detail)
-                    continue
-            accepted.append(r)
-            store.db.execute(
-                "UPDATE runs SET state='queued',attempt=?,filing=? WHERE id=?",
-                (r["attempt"], r["filing"], r["id"]),
+    with store.lock:
+        pending = store.db.execute("SELECT id FROM runs WHERE state='waiting_document'").fetchall()
+    for row in pending:
+        dispatch_waiting(demo, documents.store, row["id"])
+
+
+def waiting_scope(store, docs, run):
+    """Resolve only the original selection. Never follow a cancelled job or a new upload."""
+    selected = {r["document"]: r for r in store.reports(run["session"])}
+    pins = []
+    reason = None
+    partial = False
+    for pin in run["reports"] or [run]:
+        key = pin["document"]
+        current = selected.get(key)
+        if current is None:
+            return [], "cancelled"
+        if pin.get("attempt") and not pin.get("coverage", {}).get("partial"):
+            pins.append(pin)
+            continue
+        doc = docs.load(key)
+        job = doc.get("job") or {}
+        if (
+            doc.get("stage") == "cancelled"
+            or job.get("stop_requested") == "cancel"
+            or pin.get("processing_attempt")
+            not in (None, doc.get("_processing_attempt", job.get("id")))
+        ):
+            return [], "cancelled"
+        if not current.get("attempt") or ("stage" in doc and not doc.get("qa_ready")):
+            if doc.get("stage") not in {"queued", "processing", "indexing", "ready"}:
+                reason = "documents"
+            continue
+        # Publishing partial OCR in Documents cannot authorize a paid question in
+        # this or another conversation. Require consent on the exact waiting turn.
+        if current.get("coverage", {}).get("partial"):
+            partial = True
+        pins.append(current)
+    if len(pins) != len(run["reports"] or [run]):
+        return [], reason
+    return pins, "partial" if partial else None
+
+
+def dispatch_waiting(demo, docs, key, *, confirm=False):
+    """Claim a waiting turn once under the workspace writer, before any model call."""
+    store = demo.store
+    with store.lock, store.db, docs.lock:
+        run = store.run(key)
+        if run["state"] != "waiting_document":
+            return
+        try:
+            pins, reason = waiting_scope(store, docs, run)
+        except DocumentError as exc:
+            if exc.status != 404:
+                raise
+            reason = "cancelled"
+        if reason == "cancelled":
+            store.cancel_waiting(
+                key, "Đã hủy câu hỏi do tài liệu đã bị hủy hoặc gỡ khỏi hội thoại."
             )
-    for r in accepted:
-        demo.pool.submit(demo.execute, store.run(r["id"]))
+            return
+        if confirm and (not pins or reason != "partial"):
+            raise HTTPException(409, "Hãy chờ tất cả tài liệu sẵn sàng trước khi tiếp tục.")
+        if not pins or (reason == "partial" and not confirm):
+            return
+        first = pins[0]
+        personal = store.personal
+        if personal:
+            # The account admits only one QA reservation at a time. Wait locally
+            # through settlement instead of polling the remote quota endpoint.
+            if personal.active_qa:
+                if confirm:
+                    raise HTTPException(409, "Hãy chờ câu hỏi đang chạy kết thúc rồi xác nhận lại.")
+                return
+            try:
+                personal.reserve(run)
+            except HTTPException as exc:
+                store.cancel_waiting(key, exc.detail, cancelled=False)
+                return
+        store.db.execute(
+            "UPDATE runs SET state='queued',document=?,attempt=?,filing=?,reports=? WHERE id=? AND state='waiting_document'",
+            (first["document"], first["attempt"], first["filing"], json.dumps(pins), key),
+        )
+        if personal:
+            try:
+                personal.save_run(key)
+            except Exception:
+                # No model has been sent. The same reservation key cannot be reused.
+                personal.settle_qa(key, 0, status="cancelled", units=0)
+                raise
+    demo.pool.submit(demo.execute, store.run(key))

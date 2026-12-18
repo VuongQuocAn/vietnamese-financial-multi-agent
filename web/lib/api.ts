@@ -41,6 +41,7 @@ export type Proof = {
   unit: string;
 };
 export type Result = {
+  cancelled?: boolean;
   billing_unknown?: boolean;
   coverage?: (Coverage & { document: string })[];
   runner?: "hybrid" | "langgraph";

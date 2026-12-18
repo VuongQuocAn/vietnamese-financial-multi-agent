@@ -180,11 +180,15 @@ CLOUD_PAGE_LIMIT = 4
 CLOUD_PAGE_SLOTS = threading.BoundedSemaphore(CLOUD_PAGE_LIMIT)
 CLOUD_ERRORS = {
     "ai_disabled": "OCR có phí đang tắt. Bạn vẫn có thể dùng PDF có lớp văn bản.",
+    "budget": "Đã hết ngân sách. Kiểm tra ngân sách trước khi tiếp tục OCR.",
+    "quota": "Đã hết hạn mức trang OCR. Kiểm tra hạn mức trước khi tiếp tục.",
+    "permission": "Tài khoản không còn quyền OCR. Kiểm tra quyền trước khi tiếp tục.",
     "ocr_limit": "Đã tạm dừng. Kiểm tra hạn mức trang, ngân sách hoặc tác vụ OCR đang chạy.",
     "usage_unavailable": "Chưa thể đồng bộ hạn mức hoặc dữ liệu. Hãy thử lại sau.",
     "unknown_cost": "Có trang chưa rõ chi phí OCR. Tạm khóa gửi lại trang này để đối soát.",
 }
 STOP_CODES = {
+    "permission",
     "ocr_limit",
     "ai_disabled",
     "unknown_cost",
@@ -336,7 +340,10 @@ class DocumentJobs:
             if error
             else None,
         )
+        changed = phase and phase != job.get("phase")
         if phase:
+            if changed:
+                job.setdefault("phase_times", {})[phase] = job["updated_at"]
             job["phase"] = phase
         job["page_errors"] = [
             dict(
@@ -358,6 +365,12 @@ class DocumentJobs:
         if stage in {"failed", "partial", "paused", "cancelled"}:
             restore_partial(doc)
         self.store.save(doc)
+        if changed and stage in BUSY:
+            listeners = self.store.phase_listeners.get(doc["id"])
+            if listeners:
+                snapshot = deepcopy(self.store.public(doc))
+                for notify in tuple(listeners):
+                    notify(snapshot)
 
     def _enqueue(self, doc, phase=None):
         # Commit a resumable checkpoint before acknowledging a new job or a retry.
@@ -412,8 +425,14 @@ class DocumentJobs:
                 return doc["job"], 200
             if not doc.get("stage") and doc.get("latest_result") and operation != "reprocess":
                 fail(409, "saved_version", "Đã có phiên dữ liệu. Chọn xử lý lại nếu cần.")
+            # Metadata confirmation and cache-only publication can issue new snapshot IDs.
+            # Keep the upload's processing identity until an explicit cancel or replacement.
+            previous = doc.get("job") or {}
+            if operation == "reprocess":
+                doc["_processing_attempt"] = str(uuid4())
+            attempt = doc.setdefault("_processing_attempt", previous.get("id", str(uuid4())))
             job = dict(
-                id=str(uuid4()),
+                id=attempt if attempt not in doc["_attempts"] else str(uuid4()),
                 operation="extract",
                 metadata_revision=revision,
                 revision=0,
@@ -459,10 +478,14 @@ class DocumentJobs:
             if action in ("pause", "cancel"):
                 if stage not in BUSY and not (stage == "paused" and action == "cancel"):
                     fail(409, "inactive", "Tài liệu không chạy.")
+                if action == "cancel":
+                    doc["_processing_attempt"] = str(uuid4())
                 if self.active == identifier:
                     self.control_flag.set()
                     doc["job"]["stop_requested"] = action
                     self.store.save(doc)
+                    if self.personal:
+                        self.personal.snapshot(identifier, metadata_only=True)
                 else:
                     if identifier in self.queue:
                         self.queue.remove(identifier)
@@ -550,8 +573,8 @@ class DocumentJobs:
             previous = self.store.load(identifier)
             current_id = previous["job"]["id"]
             try:
-                self._run(identifier)
-                if self.personal:
+                persisted = self._run(identifier)
+                if self.personal and not persisted:
                     self.personal.snapshot(identifier)
             except Exception as exc:
                 with self.store.lock:
@@ -580,7 +603,7 @@ class DocumentJobs:
             doc = store.load(identifier)
             job = doc["job"]
             attempt = job["id"]
-            self._state(doc, "processing", "extraction")
+            self._state(doc, "processing", "inspection")
         path = store.file(identifier)
         content = doc["content_id"]
         with path.open("rb") as stream:
@@ -610,7 +633,11 @@ class DocumentJobs:
             try:
                 reserved = data.reserve(request, "ocr", 1, ceiling, budget=self.personal.budget)
             except HTTPException as exc:
-                code = {409: "unknown_cost", 429: "ocr_limit"}.get(exc.status_code)
+                code = getattr(exc, "limit_code", None) or {
+                    403: "permission",
+                    409: "unknown_cost",
+                    429: "ocr_limit",
+                }.get(exc.status_code)
                 raise OcrError(code or "usage_unavailable") from None
             if not reserved:
                 raise OcrError("usage_unavailable")
@@ -618,7 +645,12 @@ class DocumentJobs:
             self.personal.snapshot(identifier, metadata_only=True)
             if blocked.is_set() or stopped():
                 raise OcrError("provider_paused")
-            data.authorize("ocr", request)
+            try:
+                data.authorize("ocr", request)
+            except HTTPException as exc:
+                raise OcrError(
+                    "permission" if exc.status_code == 403 else "usage_unavailable"
+                ) from None
 
         def settle(number, completed):
             request, call = sending.pop(number)
@@ -637,7 +669,8 @@ class DocumentJobs:
                 if current["job"]["id"] != attempt:
                     raise OcrError("cancelled")
                 current["pages"][number - 1].update(fields)
-                self._state(current, current["stage"])
+                phase = "extraction" if fields.get("state") in {"extracting", "cached"} else None
+                self._state(current, current["stage"], phase)
                 if not self.personal:
                     return
                 try:
@@ -685,6 +718,7 @@ class DocumentJobs:
                 )
             except OcrError as exc:
                 if exc.code == "needs_vision":
+                    update(n, state="pending")
                     deferred.append(row)
                     return None
                 if exc.code in STOP_CODES:
@@ -755,6 +789,7 @@ class DocumentJobs:
             doc = store.load(identifier)
             if self._halt(doc):
                 return
+            self._state(doc, "processing", "validation")
             ordered = [pages[i] for i in sorted(pages)]
             if error:
                 for row in doc["pages"]:
@@ -767,7 +802,11 @@ class DocumentJobs:
             if error or not pages or len(pages) != expected:
                 self._state(
                     doc,
-                    "paused" if error == "ocr_limit" else "partial" if pages else "failed",
+                    "paused"
+                    if error in {"ocr_limit", "budget", "quota"}
+                    else "partial"
+                    if pages
+                    else "failed",
                     error=error or "incomplete_pages",
                 )
                 return
@@ -840,6 +879,14 @@ class DocumentJobs:
             doc = store.load(identifier)
             if not self._halt(doc):
                 self._state(doc, "ready", "ready")
+                if self.personal:
+                    # No waiting QA can see a released pin before its durable snapshot.
+                    try:
+                        self.personal.snapshot(identifier)
+                        return True
+                    except Exception:
+                        self._state(doc, "failed", error="usage_unavailable")
+                        raise
 
     def _halt(self, doc):
         action = doc["job"].get("stop_requested")

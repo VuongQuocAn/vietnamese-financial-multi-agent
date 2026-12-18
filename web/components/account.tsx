@@ -15,6 +15,11 @@ import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { WorkspaceStart, connectWorkspace, type Startup } from "./workspace-start";
 
+const BackgroundJobs = dynamic(() =>
+  import("@/app/chat/background-jobs").then(module => module.BackgroundJobs),
+  { ssr: false },
+);
+
 const AccountDialog = dynamic(() =>
   import("./account-dialog").then((module) => module.AccountDialog),
 );
@@ -302,7 +307,7 @@ function Session({ children, home }: { children: ReactNode; home: boolean }) {
         setPhase("ready");
         return;
       }
-      if (url.pathname === "/chat" && url.searchParams.get("guest") === "1") {
+      if (["/chat", "/documents"].includes(url.pathname) && url.searchParams.get("guest") === "1") {
         document.documentElement.dataset.ftGuest = "true";
         setPublicOnly(true);
         setPhase("ready");
@@ -515,6 +520,9 @@ function Session({ children, home }: { children: ReactNode; home: boolean }) {
       }}
     >
       {children}
+      {!home && mode !== "guest" && (
+        <BackgroundJobs key={userId} prefix={userId ? "ft-account:" + userId + ":" : ""} />
+      )}
       {panel && (
         <AccountDialog
           panel={panel}

@@ -1,22 +1,26 @@
 """HTTP composition for local PDF upload and metadata review (W-03)."""
 
+import asyncio
+import json
 import os
 import tempfile
-from contextlib import asynccontextmanager, contextmanager
+import time
+from collections import deque
+from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from ..document_processing.metadata_preflight import MetadataModel, MetadataValues
 from ..document_processing.native_pdf import render_page
-from .document_jobs import DocumentJobs
+from .document_jobs import BUSY, DocumentJobs
 from .document_store import DocumentError, DocumentStore, fail, safe_path
 from .extraction_sessions import evidence_response, inventory_response, read_result, saved_pages
 from .preflight_jobs import PreflightJobs
@@ -243,10 +247,14 @@ def create_app(
             except DocumentError as error:
                 if error.status != 429:
                     raise
-            doc = store.load(doc["id"])
+            run = doc.get("run")
+            doc = await run_in_threadpool(store.load, doc["id"])
+            content = store.public(doc)
+            if run:
+                content["run"] = run
             return JSONResponse(
                 status_code=201,
-                content=store.public(doc),
+                content=content,
                 headers={"Location": f"/api/documents/{doc['id']}"},
             )
         finally:
@@ -325,6 +333,91 @@ def create_app(
             media_type="application/pdf",
             filename="document.pdf",
             content_disposition_type="inline",
+        )
+
+    @app.get("/api/documents/{identifier}/events")
+    async def document_events(identifier: str, request: Request):
+        store = request.app.state.store
+        initial = await run_in_threadpool(store.load, identifier)
+
+        async def stream():
+            # Keep rapid phase boundaries while coalescing per-page updates. Never
+            # retain history after the browser leaves or replay a stale animation.
+            loop = asyncio.get_running_loop()
+            phases = deque(maxlen=12)
+            changed = asyncio.Event()
+
+            def notify(snapshot):
+                phases.append(snapshot)
+                with suppress(RuntimeError):  # the browser or loop may already have closed
+                    loop.call_soon_threadsafe(changed.set)
+
+            listeners = store.phase_listeners.setdefault(identifier, set())
+            listeners.add(notify)
+            try:
+                async for item in snapshots(phases, changed):
+                    yield item
+            finally:
+                listeners.discard(notify)
+                if not listeners:
+                    store.phase_listeners.pop(identifier, None)
+
+        async def snapshots(phases, changed):
+            # Always send a fresh snapshot on reconnect, even after a replica restart.
+            # Reading the stream never resumes processing or submits a new attempt.
+            doc = initial
+            previous = None
+            reconnect_at = time.monotonic() + 180
+            heartbeat_at = 0
+            while time.time() < request.scope.get("fintrace_expiry", float("inf")):
+                job = doc.get("job") or {}
+                cursor = (
+                    job.get("id"),
+                    job.get("revision"),
+                    job.get("stop_requested"),
+                    doc.get("stage"),
+                )
+                now = time.monotonic()
+                if previous != cursor:
+                    data = json.dumps(store.public(doc), ensure_ascii=False)
+                    yield f"data: {data}\n\n"
+                    previous = cursor
+                    heartbeat_at = now + 12
+                if doc.get("stage") not in BUSY:
+                    yield "event: finished\ndata: {}\n\n"
+                    return
+                if now >= reconnect_at:
+                    yield "retry: 1200\n\n"
+                    return
+                if now >= heartbeat_at:
+                    yield ": heartbeat\n\n"
+                    heartbeat_at = now + 12
+                if not phases:
+                    try:
+                        await asyncio.wait_for(changed.wait(), 0.35)
+                    except TimeoutError:
+                        pass
+                    changed.clear()
+                try:
+                    if phases:
+                        doc = phases.popleft()
+                    else:
+                        doc = await run_in_threadpool(store.load, identifier)
+                        # A snapshot read may have waited behind the worker lock.
+                        while (
+                            phases
+                            and phases[0]["job"]["id"] == doc["job"]["id"]
+                            and phases[0]["job"]["revision"] <= doc["job"]["revision"]
+                        ):
+                            phases.popleft()
+                except DocumentError:
+                    yield "event: finished\ndata: {}\n\n"
+                    return
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
 
     @app.get("/api/documents/{identifier}/status")

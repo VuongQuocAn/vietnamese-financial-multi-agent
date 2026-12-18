@@ -656,7 +656,25 @@ class Store:
                 raise HTTPException(404, "Không có lượt hỏi này")
             return self.decode(row)
 
-    def enqueue(self, session, key, question, model=None, document=None):
+    def cancel_waiting(self, key, reason, *, cancelled=True):
+        with self.lock, self.db:
+            state = self.run(key)["state"]
+            if state != "waiting_document":
+                raise HTTPException(409, "Lượt hỏi không còn chờ tài liệu.")
+            result = dict(status="technical_failure", answer="", detail=reason, cancelled=cancelled)
+            self.db.execute(
+                "UPDATE runs SET state='technical_failure',result=? WHERE id=?",
+                (json.dumps(result), key),
+            )
+            event = dict(stage="final", phase="error", status="technical_failure", time=time.time())
+            self.db.execute("INSERT INTO events(run,payload) VALUES(?,?)", (key, json.dumps(event)))
+            if self.personal:
+                self.personal.save_run(key)
+
+    def enqueue(self, session, key, question, model=None, document=None, documents=None):
+        scope = None if documents is None else list(dict.fromkeys(map(str, documents)))
+        if scope is not None and document and document not in scope:
+            scope.append(document)
         with self.lock, self.db:
             self.runs(session)
             old = self.db.execute(
@@ -666,7 +684,14 @@ class Store:
                 if (
                     old["question"] != question
                     or (model and old["model"] != model)
-                    or (document and old["document"] != document)
+                    or (
+                        scope is not None
+                        and scope != [r["document"] for r in self.decode(old)["reports"]]
+                    )
+                    or (
+                        document
+                        and document not in [r["document"] for r in self.decode(old)["reports"]]
+                    )
                 ):
                     raise HTTPException(409, "Mã gửi đã dùng cho câu hỏi khác")
                 return self.decode(old), False
@@ -675,7 +700,10 @@ class Store:
                 (session,),
             ).fetchone():
                 raise HTTPException(409, "Phiên đang xử lý một câu hỏi")
-            if document:
+            attached = {r["document"]: r for r in self.reports(session)}
+            if scope is not None and any(k not in attached and k != document for k in scope):
+                raise HTTPException(409, "Tài liệu đã chọn không còn trong hội thoại.")
+            if document and document not in attached:
                 self.attach(session, document)
             if hasattr(self, "documents"):
                 from .api.chat_attachments import sync_attachment
@@ -683,13 +711,23 @@ class Store:
                 for selection in self.reports(session):
                     sync_attachment(self, self.documents.load(selection["document"]))
             attached = self.reports(session)
-            ready = [r for r in attached if r["attempt"]]
-            if len(attached) > 1 and len(ready) != len(attached):
-                raise HTTPException(
-                    409,
-                    "Các báo cáo đang xử lý. Chờ tất cả báo cáo sẵn sàng hoặc bỏ tài liệu chưa xử lý.",
-                )
-            report = next(iter(ready or attached), {})
+            if scope is not None:
+                by_id = {r["document"]: r for r in attached}
+                attached = [by_id[key] for key in scope]
+            waiting = bool(attached and self.personal and self.personal.active_qa)
+            for pin in attached:
+                if pin["attempt"] and not pin.get("coverage", {}).get("partial"):
+                    continue
+                waiting = True
+                if hasattr(self, "documents"):
+                    doc = self.documents.load(pin["document"])
+                    job = doc.get("job") or {}
+                    if doc.get("stage") == "cancelled" or job.get("stop_requested") == "cancel":
+                        raise HTTPException(
+                            409, "Tài liệu đã bị hủy. Hãy tiếp tục xử lý trước khi hỏi."
+                        )
+                    pin["processing_attempt"] = doc.get("_processing_attempt", job.get("id"))
+            report = next(iter(attached), {})
             selected = (
                 model
                 or self.db.execute("SELECT model FROM sessions WHERE id=?", (session,)).fetchone()[
@@ -702,9 +740,7 @@ class Store:
                 client_key=key,
                 question=question,
                 resolved=question,
-                state="waiting_document"
-                if report.get("document") and not report.get("attempt")
-                else "queued",
+                state="waiting_document" if waiting else "queued",
                 model=selected,
                 document=report.get("document"),
                 attempt=report.get("attempt"),
@@ -719,8 +755,10 @@ class Store:
                 ":resolved,:state,:created,:result,:model,:document,:attempt,:filing)",
                 row,
             )
-            self.db.execute("UPDATE runs SET reports=? WHERE id=?", (json.dumps(ready), row["id"]))
-            row["reports"] = ready
+            self.db.execute(
+                "UPDATE runs SET reports=? WHERE id=?", (json.dumps(attached), row["id"])
+            )
+            row["reports"] = attached
             if (
                 not self.personal
                 or not self.db.execute(
@@ -733,9 +771,7 @@ class Store:
                     self.personal.save_run(row["id"])
                 except Exception:
                     if row["state"] == "queued":
-                        self.personal.data.settle(
-                            row["id"], Decimal(0), status="cancelled", units=0
-                        )
+                        self.personal.settle_qa(row["id"], Decimal(0), status="cancelled", units=0)
                     raise
             return row, True
 
@@ -1337,6 +1373,7 @@ class Preferences(BaseModel):
 
 
 class UploadTurn(BaseModel):
+    documents: list[UUID] | None = None
     session: UUID
     client_key: UUID
     question: str = Field(max_length=3000)
@@ -1344,6 +1381,7 @@ class UploadTurn(BaseModel):
 
 
 class TurnRequest(Preferences):
+    documents: list[UUID] | None = None
     question: str = Field(min_length=1, max_length=3000)
     client_key: UUID
 
@@ -1362,7 +1400,7 @@ def create_app(root: Path, storage: Path, assets=None, budget="0.05", *, demo=No
 def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, guest=False):
     from fastapi.responses import JSONResponse
 
-    from .api.chat_attachments import advance_attachments
+    from .api.chat_attachments import advance_attachments, dispatch_waiting, waiting_scope
     from .api.cloud import CloudIndex, cloud
     from .api.document_store import DocumentError
     from .api.main import create_app as create_documents
@@ -1420,6 +1458,21 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
                     or old["model"] != turn.model
                 ):
                     fail(409, "idempotency_conflict", "Mã gửi đã dùng cho tệp hoặc lượt hỏi khác.")
+                if turn.question.strip():
+                    existing = next(
+                        (r for r in store.runs(session) if r["client_key"] == key), None
+                    )
+                    if not existing:
+                        fail(
+                            409,
+                            "interrupted_upload",
+                            "Tệp đã lưu nhưng lượt hỏi chưa được xác nhận.",
+                        )
+                    if turn.documents is not None:
+                        expected = list(dict.fromkeys([*map(str, turn.documents), doc["id"]]))
+                        if expected != [r["document"] for r in existing["reports"]]:
+                            fail(409, "idempotency_conflict", "Mã gửi đã dùng cho phạm vi khác.")
+                    doc["run"] = {"id": existing["id"]}
                 return doc, False
             if turn.question.strip() and any(
                 r["state"] in {"waiting_document", "running", "queued"} for r in store.runs(session)
@@ -1449,7 +1502,10 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
             )
             run = None
             if turn.question.strip():
-                run, _ = store.enqueue(session, key, turn.question, turn.model, doc["id"])
+                run, _ = store.enqueue(
+                    session, key, turn.question, turn.model, doc["id"], turn.documents
+                )
+                doc["run"] = {"id": run["id"]}
             else:
                 store.attach(session, doc["id"])
                 if personal:
@@ -1597,6 +1653,11 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
     def detach_report(session: UUID, document: UUID):
         store = app.state.demo.store
         with store.lock, store.db:
+            for run in store.runs(str(session)):
+                if run["state"] == "waiting_document" and any(
+                    r["document"] == str(document) for r in run["reports"] or [run]
+                ):
+                    store.cancel_waiting(run["id"], "Đã hủy câu hỏi vì tài liệu đã được gỡ.")
             store.db.execute(
                 "DELETE FROM pinned_sessions WHERE session=? AND document=?",
                 (str(session), str(document)),
@@ -1780,6 +1841,23 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
     @app.get("/api/sessions")
     def sessions():
         rows = app.state.demo.store.sessions()
+        progress = {}
+        for row in rows:
+            for report in row["reports"]:
+                key = report["document"]
+                if key not in progress:
+                    doc = documents.state.store.load(key)
+                    job = doc.get("job") or {}
+                    progress[key] = dict(
+                        stage=doc.get("stage"),
+                        phase=job.get("phase"),
+                        qa_ready=doc.get("qa_ready"),
+                        page_count=doc.get("page_count"),
+                        completed_pages=(job.get("progress", {}).get("extraction") or {}).get(
+                            "completed_pages", 0
+                        ),
+                    )
+                report.update(progress[key])
         if personal or guest:
             for row in rows:
                 row["scope"] = (
@@ -1817,10 +1895,23 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
             question,
             request.model,
             str(request.document) if request.document else None,
+            request.documents,
         )
         if created and run["state"] == "queued":
             d.pool.submit(d.execute, run)
         return run
+
+    @app.post("/api/runs/{run}/cancel")
+    def cancel_question(run: UUID):
+        store = app.state.demo.store
+        store.cancel_waiting(str(run), "Bạn đã hủy câu hỏi đang chờ tài liệu.")
+        return store.run(str(run))
+
+    @app.post("/api/runs/{run}/continue")
+    def continue_question(run: UUID):
+        require_qa_key()
+        dispatch_waiting(app.state.demo, documents.state.store, str(run), confirm=True)
+        return app.state.demo.store.run(str(run))
 
     @app.get("/api/runs/{run}")
     def run(run: UUID):
@@ -1853,7 +1944,7 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
         d, run_id = app.state.demo, str(run)
         if last_event_id.isascii() and last_event_id.isdecimal() and len(last_event_id) <= 18:
             after = max(after, int(last_event_id))
-        d.store.run(run_id)
+        await asyncio.to_thread(d.store.run, run_id)
 
         async def stream():
             nonlocal after
@@ -1864,12 +1955,22 @@ def _workspace_app(root, storage, assets, budget, *, demo=None, personal=None, g
             while True:
                 if time.time() >= request.scope.get("fintrace_expiry", float("inf")):
                     break
-                terminal = d.store.run(run_id)["state"] not in {
+                current = await asyncio.to_thread(d.store.run, run_id)
+                if current["state"] == "waiting_document":
+                    _, reason = await asyncio.to_thread(
+                        waiting_scope, d.store, documents.state.store, current
+                    )
+                    if personal and not personal.data.jobs_enabled:
+                        reason = "documents"
+                    if reason in ("partial", "documents"):
+                        yield f"event: waiting\ndata: {json.dumps({'reason': reason})}\n\n"
+                        break
+                terminal = current["state"] not in {
                     "waiting_document",
                     "queued",
                     "running",
                 }
-                for event in d.store.events(run_id, after):
+                for event in await asyncio.to_thread(d.store.events, run_id, after):
                     after = event["seq"]
                     event["run_id"] = run_id
                     yield f"id: {after}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"

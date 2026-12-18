@@ -281,7 +281,8 @@ def test_cloud_restart_preserves_unknown_page(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "outcome", ["off", "quota", "success", "timeout", "checkpoint", "revoked", "rate_limit"]
+    "outcome",
+    ["off", "quota", "budget", "success", "timeout", "checkpoint", "revoked", "rate_limit"],
 )
 def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome):
     store = DocumentStore(tmp_path / "state")
@@ -298,6 +299,10 @@ def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome
     store.public_store = SimpleNamespace(public_ids=set())
     if outcome == "quota":
         cloud.data.reserve.side_effect = HTTPException(429, "quota")
+    if outcome == "budget":
+        error = HTTPException(429, "budget")
+        error.limit_code = "budget"
+        cloud.data.reserve.side_effect = [True, error]
     if outcome == "revoked":
         cloud.data.authorize.side_effect = [None, HTTPException(403, "revoked")]
     if outcome == "checkpoint":
@@ -336,12 +341,17 @@ def test_personal_vision_preflight_and_settlement(tmp_path, monkeypatch, outcome
             {
                 "success": "needs_confirmation",
                 "quota": "paused",
+                "budget": "paused",
                 "timeout": "partial",
                 "rate_limit": "partial",
                 "revoked": "partial",
             }.get(outcome, "failed"),
         )
-        if outcome in ("off", "quota"):
+        if outcome == "budget":
+            assert len(calls) == 1 and cloud.data.settle.call_count == 1
+            assert result["job"]["error"]["code"] == "budget"
+            assert result["job"]["progress"]["extraction"]["completed_pages"] == 1
+        elif outcome in ("off", "quota"):
             assert result["job"]["error"]["code"] == (
                 "ai_disabled" if outcome == "off" else "ocr_limit"
             )

@@ -1,0 +1,28 @@
+.pdf-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+  padding: 4px 4px 4px 14px;
+  position: fixed;
+  z-index: 20;
+  right: 12px;
+  top: 64px;
+  max-width: calc(100vw - 24px);
+  font-size: 13px;
+  background: var(--surface);
+}
+.pdf-toast button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.pdf-toast a {
+  color: var(--accent);
+  font-weight: 600;
+}
+.pdf-toast a:hover {
+  text-decoration: underline;
+}

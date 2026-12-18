@@ -1,12 +1,12 @@
 "use client";
 import { apiUrl } from "@/lib/documents";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   BookOpen,
-  CheckCircle2,
+  CheckCircle2, ChevronDown, ChevronUp,
   CircleAlert,
   FileText,
   Pause,
@@ -46,6 +46,8 @@ const pageLabels: Record<string, string> = {
 };
 
 const notices: Record<string, string> = {
+  permission: "Tài khoản chưa có quyền OCR. Kiểm tra quyền sử dụng AI.",
+  billing_unknown: "Chưa xác định được phí. Cần đối soát trước khi thử lại.",
   ai_disabled: "OCR có phí đang tắt. Bạn vẫn có thể dùng PDF có lớp văn bản.",
   ocr_limit:
     "Chưa thể xử lý thêm trang. Hãy kiểm tra hạn mức OCR, ngân sách và tác vụ đang chạy.",
@@ -56,7 +58,7 @@ const notices: Record<string, string> = {
     "Máy chủ chưa cấu hình khóa API. Hãy liên hệ quản trị viên.",
   configuration: "Kiểm tra cấu hình OCR trên máy chủ rồi tiếp tục.",
   budget: "Không đủ ngân sách cho lượt OCR tiếp theo.",
-  quota: "Tài khoản OpenAI đã hết hạn mức.",
+  quota: "Đã hết hạn mức. Kiểm tra số trang OCR còn lại trước khi tiếp tục.",
   timeout: "Dịch vụ OCR phản hồi quá chậm.",
   rate_limit: "Dịch vụ đang giới hạn số yêu cầu. Hãy thử lại sau.",
   authentication: "Không xác thực được với OpenAI. Kiểm tra khoá trên máy chủ.",
@@ -95,21 +97,21 @@ function PagePreview({
   page,
   id,
   live,
-  preview,
+  preview, paused,
 }: {
   page: ProcessingPage;
   id: string;
   live: boolean;
-  preview: boolean;
+  preview: boolean; paused: boolean;
 }) {
   const failed = page.state === "failed" || page.state === "uncertain";
   const done = page.state === "completed" || page.state === "cached";
   const Icon = failed ? CircleAlert : done ? CheckCircle2 : ScanLine;
   const method =
     page.method &&
-    { vision: "OCR", native: "Văn bản", blank: "Trang trắng" }[page.method];
+    { vision: "OCR Vision", native: "Văn bản PDF", blank: "Trang trắng" }[page.method];
   const label =
-    page.state === "completed" && method
+    paused && !done && !failed ? "Đã tạm dừng" : live && workingPage(page) && !!page.attempts?.length ? "Đang phục hồi" : page.state === "completed" && method
       ? method
       : pageLabels[page.state] || page.state;
   return (
@@ -168,9 +170,10 @@ function costNotice(count: number, price?: number) {
 export function ProcessingPanel({
   doc,
   session,
-  onChange,
+  onChange, inline,
 }: {
   doc: Document;
+  inline?: ReactNode;
   session?: string;
   onChange: () => void;
 }) {
@@ -185,6 +188,11 @@ export function ProcessingPanel({
   const [sending, setSending] = useState(false);
   const lock = useRef(false);
   const router = useRouter();
+  const [panel, expand] = useState<{key:string; open:boolean}>();
+  const panelKey = busy ? "active" : stage ?? "";
+  const expanded = panel?.key === panelKey ? panel.open : undefined;
+  const details = !inline || (expanded ?? (["partial","failed","paused","interrupted"].includes(stage || "") || !!doc.coverage?.partial));
+  const [offset,setOffset]=useState(0);
   const [filter, setFilter] = useState("all");
   const view =
     filter === "processing" && busy && working
@@ -198,6 +206,7 @@ export function ProcessingPanel({
       : view === "issues"
         ? issues
         : pages;
+  const start = offset >= visible.length ? 0 : offset;
   const code = typeof job?.error === "string" ? job.error : job?.error?.code;
   const problem = code && code !== "incomplete_pages" && (
     notices[code] || "Chưa hoàn tất xử lý. Hãy kiểm tra tiến độ và các trang bên dưới."
@@ -257,10 +266,11 @@ export function ProcessingPanel({
           method: "POST",
         });
         setFilter("all");
+      setOffset(0);
         onChange();
       }
-    } catch {
-      setError("Chưa xác nhận được yêu cầu. Hãy tải lại để kiểm tra trạng thái trước khi thử lại.");
+    } catch(e) {
+      setError(e instanceof Error ? e.message : "Chưa xác nhận được yêu cầu. Hãy tải lại để kiểm tra trạng thái trước khi thử lại.");
     } finally {
       lock.current = false;
       setSending(false);
@@ -272,7 +282,7 @@ export function ProcessingPanel({
       aria-label="Tiến độ xử lý tài liệu"
     >
       <div className="progress-head">
-        <div role="status">
+        {!inline && <div role="status">
           <h2 data-ready={ready}>
             {ready && <CheckCircle2 size={21} aria-hidden />}
             {stopping
@@ -290,12 +300,17 @@ export function ProcessingPanel({
                 .filter(Boolean)
                 .join(" · ")}
           </p>
-        </div>
+        </div>}
         <div className="form-actions">
-          <Link className="button" href={`/evidence/${id}?pane=pdf`}>
+          {inline && !!pages.length && <button className="button" aria-expanded={details} onClick={()=>expand({key:panelKey,open:!details})}>
+            {details ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}
+            {details ? "Thu gọn" : "Xem chi tiết"}
+          </button>}
+          {inline}
+          <Link prefetch={false} className="button" href={`/evidence/${id}?pane=pdf`}>
             <BookOpen size={16} /> {ready ? "PDF và bảng" : "Xem PDF"}
           </Link>
-          {ready && doc.latest_result && (
+          {!inline && ready && doc.latest_result && (
             <ReportActions
               scope={doc.scope}
               id={id}
@@ -338,7 +353,7 @@ export function ProcessingPanel({
               <Play size={15} /> {waitingToStart ? "Bắt đầu xử lý" : "Tiếp tục"}
             </button>
           )}
-          {editable && (ready || stage === "cancelled") && !uncertain && !partialReady && !issues.length && (
+          {editable && (!inline || stage === "cancelled") && (ready || stage === "cancelled") && !uncertain && !partialReady && !issues.length && (
             <button
               className="button"
               disabled={sending}
@@ -352,7 +367,7 @@ export function ProcessingPanel({
       {stopping ? (
         <p className="muted">Đang chờ các yêu cầu đã gửi kết thúc.</p>
       ) : (
-        busy && (
+        busy && !inline && (
           <p className="muted">
             {mode === "user"
               ? "Tiến độ được lưu theo trang. Nếu bị gián đoạn, hãy mở lại báo cáo trong thư viện để tiếp tục."
@@ -360,7 +375,7 @@ export function ProcessingPanel({
           </p>
         )
       )}
-      {mode === "user" && editable && job?.vision_pages && busy ? (
+      {details && mode === "user" && editable && job?.vision_pages && busy ? (
         <p className="muted">
           {job.vision_pages} trang cần OCR trong lượt này
           {access?.ocr_max_usd_per_request
@@ -368,7 +383,7 @@ export function ProcessingPanel({
             : "."}
         </p>
       ) : null}
-      {stage === "needs_confirmation" && (
+      {!inline && stage === "needs_confirmation" && (
         <a className="text-link" href="#confirmation-title">
           Kiểm tra và bổ sung thông tin báo cáo
         </a>
@@ -378,9 +393,10 @@ export function ProcessingPanel({
       {partialReady && (
         <p className="coverage-warning" aria-live="polite">{coverageMessage(doc.coverage)}</p>
       )}
-      {pages.length > 0 && (
+      {details && pages.length > 0 && (
         <>
           <div className="page-tally">
+            {(!inline || ready && !partialReady) && <>
             <strong>
               Đã xử lý {done}/{doc.page_count} trang
               {" · "}{(done / doc.page_count).toLocaleString("vi-VN", { style: "percent", maximumFractionDigits: 1 })}
@@ -390,17 +406,18 @@ export function ProcessingPanel({
               value={done}
               max={doc.page_count}
             />
+            </>}
             <div className="page-filters">
               <button
                 aria-pressed={view === "all"}
-                onClick={() => setFilter("all")}
+                onClick={() => {setFilter("all");setOffset(0)}}
               >
                 Tất cả
               </button>
               {busy && working > 0 && (
                 <button
                   aria-pressed={view === "processing"}
-                  onClick={() => setFilter("processing")}
+                  onClick={() => {setFilter("processing");setOffset(0)}}
                 >
                   Đang xử lý ({working})
                 </button>
@@ -408,7 +425,7 @@ export function ProcessingPanel({
               {issues.length > 0 && (
                 <button
                   aria-pressed={view === "issues"}
-                  onClick={() => setFilter("issues")}
+                  onClick={() => {setFilter("issues");setOffset(0)}}
                 >
                   Cần kiểm tra ({issues.length})
                 </button>
@@ -474,13 +491,21 @@ export function ProcessingPanel({
               ))}
             </div>
           )}
-          <ol className="page-previews" aria-label="Các trang của báo cáo">
-            {visible.map((p) => (
+          {visible.length>8 && (
+            <div className="page-filters" role="group" aria-label="Chuyển nhóm trang">
+              <button disabled={!start} onClick={()=>setOffset(start-8)}>Nhóm trước</button>
+              <span role="status">{start+1}–{Math.min(visible.length,start+8)} / {visible.length}</span>
+              <button disabled={start+8>=visible.length} onClick={()=>setOffset(start+8)}>Nhóm sau</button>
+            </div>
+          )}
+          <ol key={view+start} className="page-previews" aria-label="Các trang của báo cáo">
+            {visible.slice(start,start+8).map((p) => (
               <PagePreview
                 key={p.pdf_page}
                 page={p}
                 id={id}
                 live={busy}
+                paused={stage==="paused"}
                 preview={editable}
               />
             ))}

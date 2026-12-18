@@ -11,7 +11,7 @@ export async function connectWorkspace(
   warming: () => void,
 ): Promise<"ready" | "unavailable" | "disconnected"> {
   // GET only. A cold ingress may hold one request or reject it immediately.
-  const deadline = AbortSignal.timeout(60000);
+  const deadline = AbortSignal.timeout(110000);
   for (const delay of [0, 800, 1600, 3200, 6400, 10000, 12000, 12000]) {
     if (delay) {
       warming();
@@ -27,11 +27,14 @@ export async function connectWorkspace(
     }
     if (signal.aborted || deadline.aborted) break;
     if (!navigator.onLine) return "disconnected";
+    const slow = setTimeout(() => {
+      if (!signal.aborted && !deadline.aborted) warming();
+    }, 2000);
     try {
       const response = await fetch("/api/health", {
         cache: "no-store",
         credentials: "omit",
-        signal: AbortSignal.any([signal, deadline, AbortSignal.timeout(10500)]),
+        signal: AbortSignal.any([signal, deadline, AbortSignal.timeout(50000)]),
       });
       if (response.ok) {
         const { status } = await response.json();
@@ -42,6 +45,8 @@ export async function connectWorkspace(
       }
     } catch {
       if (!navigator.onLine) return "disconnected";
+    } finally {
+      clearTimeout(slow);
     }
     if (signal.aborted || deadline.aborted) break;
   }
@@ -90,6 +95,11 @@ export function WorkspaceStart({ stage }: { stage: Startup }) {
             <RefreshCw size={16} aria-hidden="true" /> Thử lại
           </button>
         </div>
+      )}
+      {process.env.NEXT_PUBLIC_FINTRACE_MODE === "cloud" && (error || stage === "warming") && (
+        <a className="button" href="https://wonderful-sand-0384b3900.4.azurestaticapps.net/#demo" rel="noreferrer">
+          Đọc hội thoại mẫu ngay
+        </a>
       )}
       <Link className="start-home" href="/" prefetch={false}>
         <ArrowLeft size={16} aria-hidden="true" /> Về trang chủ

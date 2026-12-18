@@ -1,10 +1,65 @@
-import { apiUrl } from "@/lib/documents";
-import { useState, useRef, useCallback, useEffect } from "react";
+import { apiUrl, type Document } from "@/lib/documents";
+import {
+  useEffectEvent,
+  useState,
+  useRef,
+  useCallback,
+  useEffect,
+} from "react";
 import { api, type Run, type Session, type FlowEvent } from "@/lib/api";
 import { useAccount } from "@/components/account";
 import { turnSignature } from "@/lib/documents";
 import { appendEvent } from "@/lib/agent-state";
 import { prompts, demoQuestion } from "@/lib/brand";
+
+import { trackBackground, type Pin, type ChatSession } from "./background-jobs";
+
+type Upload = { file: File; percent?: number };
+function sendFile(body: FormData, progress: (percent: number) => void) {
+  return new Promise<Document & { run?: { id: string } }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/documents");
+    xhr.responseType = "json";
+    xhr.timeout = 235000;
+    xhr.upload.onprogress = ({ lengthComputable, loaded, total }) => {
+      if (lengthComputable && total)
+        progress(Math.floor((loaded * 100) / total));
+    };
+    xhr.onerror = () =>
+      reject(
+        Error(
+          navigator.onLine
+            ? "Mất kết nối khi gửi PDF. Kiểm tra hội thoại trước khi thử lại."
+            : "Mất Internet. Kết nối lại và kiểm tra hội thoại.",
+        ),
+      );
+    xhr.ontimeout = () =>
+      reject(
+        Error(
+          "Máy chủ phản hồi quá chậm. Tải lại để kiểm tra trước khi gửi lại.",
+        ),
+      );
+    xhr.onload = () => {
+      const data = xhr.response;
+      if (xhr.status === 401)
+        window.dispatchEvent(new Event("ft:unauthorized"));
+      if (xhr.status >= 200 && xhr.status < 300 && data?.id)
+        return resolve(data);
+      reject(
+        Error(
+          data?.error?.message ||
+            (typeof data?.detail === "string" && data.detail) ||
+            (xhr.status === 403
+              ? "Tài khoản chưa được phép gửi yêu cầu này. Kiểm tra quyền AI."
+              : xhr.status === 503
+                ? "Dịch vụ đang khởi động hoặc tạm thời gián đoạn. Kiểm tra lại sau."
+                : "Không tải được PDF. Kiểm tra tệp và thử lại."),
+        ),
+      );
+    };
+    xhr.send(body);
+  });
+}
 
 async function finishedRun(id: string) {
   const path = "/runs/" + id;
@@ -19,17 +74,18 @@ async function finishedRun(id: string) {
 export function useChat() {
   const {
     mode,
+    publicOnly,
     userId,
     usage,
     access,
     allowAction,
-    openAccess,
+
     openLogin,
     refreshAccount,
   } = useAccount();
   const prefix =
     mode === "local" ? "" : "ft-account:" + (userId ?? "guest") + ":";
-  const [sessions, setSessions] = useState<Session[]>([]);
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [session, setSession] = useState("");
   const [runs, setRuns] = useState<Run[]>([]);
   const [selected, setSelected] = useState("");
@@ -40,10 +96,17 @@ export function useChat() {
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(true);
   const [files, setFiles] = useState<File[]>([]);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState<Upload>();
+  const [submitting, setSubmitting] = useState(false);
+  const [revision, refresh] = useState(0);
+  const [partialRun, setPartialRun] = useState("");
+  const [replay, reconnect] = useState(0);
+  const [deciding, setDeciding] = useState(false);
 
   const submitLock = useRef(false);
-  const uploadKeys = useRef(new WeakMap<File, string>());
+  const uploadKeys = useRef(
+    new WeakMap<File, { signature: string; client_key: string }>(),
+  );
   const pane = useRef<HTMLDivElement>(null);
   const initialRun = useRef("");
   const follow = useRef(true);
@@ -56,6 +119,18 @@ export function useChat() {
     follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36;
     setAway(!follow.current);
   }
+  useEffect(() => {
+    const el = pane.current;
+    if (!el || !away) return;
+    const observer = new ResizeObserver(() => {
+      if (el.scrollHeight - el.clientHeight - el.scrollTop < 36)
+        trackScroll(el);
+    });
+    observer.observe(el);
+    const attachments = el.querySelector(".inline-pdfs");
+    if (attachments) observer.observe(attachments);
+    return () => observer.disconnect();
+  }, [away, session]);
   function jump() {
     follow.current = true;
     if (pane.current) pane.current.scrollTo({ top: pane.current.scrollHeight });
@@ -120,17 +195,18 @@ export function useChat() {
       setError("");
       const params = new URLSearchParams({
         session: id,
+        ...(publicOnly ? { guest: "1" } : {}),
         ...(chosen ? { run: chosen } : {}),
       });
       history.replaceState(null, "", `/chat?${params}`);
       localStorage.setItem(prefix + "eo-session", id);
     },
-    [prefix],
+    [prefix, publicOnly],
   );
   useEffect(() => {
     let alive = true;
     mounted.current = true;
-    api<Session[]>("/sessions")
+    api<ChatSession[]>("/sessions")
       .then(async (rows) => {
         if (!alive) return;
 
@@ -173,6 +249,107 @@ export function useChat() {
     };
   }, [pickSession, prefix, mode]);
   useEffect(() => {
+    if (!loading && !sending && mode !== "guest")
+      trackBackground(prefix, sessions, session);
+  }, [loading, sending, mode, prefix, sessions, session]);
+
+  // Only read the existing turn after a reconnect or a recovery action.
+  // Resuming observation never posts a question.
+  const sync = useEffectEvent(async () => {
+    if (!mounted.current || sending || loading || mode === "guest") return;
+    const order = requested.current;
+    try {
+      const [rows, latest] = await Promise.all([
+        api<ChatSession[]>("/sessions"),
+        session ? api<Run[]>("/sessions/" + session + "/runs") : [],
+      ]);
+      if (!mounted.current || order !== requested.current || submitLock.current)
+        return;
+      setSessions(rows);
+      if (session) {
+        setRuns(latest);
+        const last = latest.at(-1);
+        if (last && last.id !== runs.at(-1)?.id && follow.current)
+          selectRun(last);
+      }
+      refresh((v) => v + 1);
+      if (latest.some((r) => r.state === "waiting_document") || !connected)
+        reconnect((v) => v + 1);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  });
+  useEffect(() => {
+    const handler = () => {
+      if (!document.hidden) void sync();
+    };
+    const background = (e: Event) => {
+      const rows = (e as CustomEvent<ChatSession[]>).detail;
+      setSessions((old) =>
+        old.map((s) =>
+          s.id === activeSession.current
+            ? s
+            : (rows.find((r) => r.id === s.id) ?? s),
+        ),
+      );
+    };
+    const updated = (e: StorageEvent) => {
+      if (e.key === "ft-doc-change") handler();
+    };
+    window.addEventListener("storage", updated);
+    window.addEventListener("online", handler);
+    window.addEventListener("ft-background", background);
+    document.addEventListener("visibilitychange", handler);
+    return () => {
+      window.removeEventListener("storage", updated);
+      window.removeEventListener("online", handler);
+      window.removeEventListener("ft-background", background);
+      document.removeEventListener("visibilitychange", handler);
+    };
+  }, []);
+  const onStatus = useCallback((update: Pin) => {
+    setSessions((old) =>
+      old.map((s) => {
+        const current = s.reports?.find((r) => r.document === update.document);
+        return current &&
+          (current.stage !== update.stage ||
+            current.completed_pages !== update.completed_pages ||
+            current.qa_ready !== update.qa_ready ||
+            current.coverage?.partial !== update.coverage?.partial)
+          ? {
+              ...s,
+              reports: s.reports?.map((r) =>
+                r === current ? { ...r, ...update } : r,
+              ),
+            }
+          : s;
+      }),
+    );
+  }, []);
+  const resumeObservation = useCallback(() => {
+    setPartialRun("");
+    reconnect((v) => v + 1);
+    localStorage.setItem("ft-doc-change", crypto.randomUUID());
+  }, []);
+  async function decide(run: Run, action: "continue" | "cancel") {
+    if (deciding || activeSession.current !== run.session) return;
+    if (action === "continue" && !allowAction("qa")) return;
+    setDeciding(true);
+    try {
+      const updated = await api<Run>("/runs/" + run.id + "/" + action, {
+        method: "POST",
+      });
+      if (activeSession.current !== run.session) return;
+      setRuns((old) => old.map((r) => (r.id === run.id ? updated : r)));
+      setPartialRun("");
+      resumeObservation();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setDeciding(false);
+    }
+  }
+  useEffect(() => {
     if (!selected) return;
     const source = new EventSource(apiUrl(`/runs/${selected}/events`));
     let live = true;
@@ -207,6 +384,15 @@ export function useChat() {
         );
       setEvents((old) => appendEvent(old, event, selected));
     };
+    source.addEventListener("waiting", (e) => {
+      source.close();
+      if (!live) return;
+      setPartialRun(
+        JSON.parse((e as MessageEvent).data).reason === "partial"
+          ? selected
+          : "",
+      );
+    });
     source.addEventListener("finished", () => {
       source.close();
       if (!live) return;
@@ -229,7 +415,7 @@ export function useChat() {
       live = false;
       source.close();
     };
-  }, [selected]);
+  }, [selected, replay]);
   const backgroundRun = runs.find(
     (r) =>
       r.id !== selected &&
@@ -239,6 +425,15 @@ export function useChat() {
     if (!backgroundRun) return;
     let live = true;
     const source = new EventSource(apiUrl(`/runs/${backgroundRun}/events`));
+    source.addEventListener("waiting", (e) => {
+      source.close();
+      if (live)
+        setPartialRun(
+          JSON.parse((e as MessageEvent).data).reason === "partial"
+            ? backgroundRun
+            : "",
+        );
+    });
     source.addEventListener("finished", () => {
       source.close();
       finishedRun(backgroundRun)
@@ -255,7 +450,7 @@ export function useChat() {
       live = false;
       source.close();
     };
-  }, [backgroundRun]);
+  }, [backgroundRun, replay]);
   useEffect(() => {
     if (loading) return;
     if (initialRun.current && pane.current) {
@@ -318,7 +513,7 @@ export function useChat() {
       await api("/sessions/" + session + "/documents/" + id, {
         method: "DELETE",
       });
-      setSessions(await api<Session[]>("/sessions"));
+      setSessions(await api<ChatSession[]>("/sessions"));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -392,81 +587,71 @@ export function useChat() {
       setError("Số tệp đã chọn vượt quá số chỗ trống trong thư viện.");
       return;
     }
+    let accepted = false;
     submitLock.current = true;
     setSending(true);
+    setSubmitting(true);
     setError("");
     try {
       const id = await ensureSession();
       const key = prefix + "eo-pending-" + id;
-      let reports = scope?.reports ?? [];
-      const added = new Set<string>();
-      const failures: string[] = [];
-      const failedFiles: File[] = [];
-      for (const [idx, file] of files.entries()) {
-        try {
-          setUploading(true);
-          const uploadKey = uploadKeys.current.get(file) || crypto.randomUUID();
-          uploadKeys.current.set(file, uploadKey);
-          const data = new FormData();
-          data.append("file", file);
-          data.append(
-            "turn",
-            JSON.stringify({
-              session: id,
-              question: "",
-              model,
-              client_key: uploadKey,
-            }),
-          );
-          if (!mounted.current) return;
-          const response = await fetch("/api/documents", {
-            method: "POST",
-            body: data,
-          });
-          if (!mounted.current) return;
-          if (response.status === 401)
-            window.dispatchEvent(new Event("ft:unauthorized"));
-          if (response.status === 403 && mode === "user") openAccess();
-          const uploaded = await response.json().catch(() => ({}));
-          if (!response.ok)
-            throw Error(
-              uploaded.error?.message ||
-                (typeof uploaded.detail === "string"
-                  ? uploaded.detail
-                  : "Tải PDF thất bại"),
-            );
-          if (!uploaded.id) throw Error("Chưa nhận được mã báo cáo");
-          added.add(uploaded.id);
-        } catch (e) {
-          failedFiles.push(file);
-          failures.push("Tệp " + (idx + 1) + " · " + (e as Error).message);
-        }
-      }
-      if (files.length) {
-        const latest = await api<Session[]>("/sessions");
-        reports = latest.find((row) => row.id === id)?.reports ?? [];
-        setSessions(latest);
-        if (
-          [...added].some((doc) => !reports.some((r) => r.document === doc))
-        ) {
-          throw Error(
-            "Tệp chưa được đính kèm vào hội thoại. Hãy kiểm tra lại tài liệu.",
-          );
-        }
-        setFiles(failedFiles);
-      }
-      if (failures.length) {
-        throw Error(failures.join(" / "));
-      }
-      let run: Run | undefined;
-      if (question.trim()) {
-        // The idempotency key follows the actual attached documents, even
-        // when the POST response was lost and the local file queue is empty.
-        const signature = turnSignature(
-          question,
-          model,
-          reports.map((r) => r.document),
+      const selectedDocs = new Set(scope?.reports?.map((r) => r.document));
+      let target: string | undefined;
+      for (const [i, file] of files.entries()) {
+        if (!mounted.current || activeSession.current !== id) return;
+        const prompt = i === files.length - 1 && hasQuestion ? question : "";
+        const signature = turnSignature(prompt, model, [...selectedDocs]);
+        const previous = uploadKeys.current.get(file);
+        const pending =
+          previous?.signature === signature
+            ? previous
+            : { signature, client_key: crypto.randomUUID() };
+        uploadKeys.current.set(file, pending);
+        if (prompt) sessionStorage.setItem(key, JSON.stringify(pending));
+        setUploading({ file });
+        const data = new FormData();
+        data.append("file", file);
+        data.append(
+          "turn",
+          JSON.stringify({
+            session: id,
+            question: prompt,
+            model,
+            client_key: pending.client_key,
+            ...(prompt ? { documents: [...selectedDocs] } : {}),
+          }),
         );
+        const uploaded = await sendFile(data, (percent) =>
+          setUploading({ file, percent }),
+        );
+        if (!mounted.current) return;
+        selectedDocs.add(uploaded.id);
+        target = uploaded.run?.id;
+        setFiles(files.slice(i + 1));
+        setSessions((old) =>
+          old.map((s) =>
+            s.id !== id || s.reports?.some((r) => r.document === uploaded.id)
+              ? s
+              : {
+                  ...s,
+                  reports: [
+                    ...(s.reports ?? []),
+                    {
+                      document: uploaded.id,
+                      stage: uploaded.stage,
+                      qa_ready: uploaded.qa_ready,
+                    },
+                  ],
+                },
+          ),
+        );
+        if (prompt && !target)
+          throw Error(
+            "Chưa nhận được xác nhận cho câu hỏi. Tải lại hội thoại trước khi gửi lại.",
+          );
+      }
+      if (hasQuestion && !files.length) {
+        const signature = turnSignature(question, model, [...selectedDocs]);
         const old = JSON.parse(sessionStorage.getItem(key) || "null");
         const pending =
           old?.signature === signature
@@ -474,29 +659,40 @@ export function useChat() {
             : { signature, client_key: crypto.randomUUID() };
         sessionStorage.setItem(key, JSON.stringify(pending));
         if (!mounted.current) return;
-        run = await api<Run>("/sessions/" + id + "/runs", {
+        const run = await api<Run>("/sessions/" + id + "/runs", {
           method: "POST",
           body: JSON.stringify({
             question,
             client_key: pending.client_key,
             model,
+            documents: [...selectedDocs],
           }),
         });
-        sessionStorage.removeItem(key);
+        target = run.id;
       }
-      sessionStorage.removeItem(prefix + "eo-draft-" + id);
+      accepted = true;
       setQuestion("");
       setFiles([]);
-      follow.current = true;
-      setAway(false);
-      await pickSession(id, run?.id);
-      setSessions(await api<Session[]>("/sessions"));
+      setSubmitting(false);
+      sessionStorage.removeItem(prefix + "eo-draft-" + id);
+      const [latest] = await Promise.all([
+        api<ChatSession[]>("/sessions"),
+        pickSession(id, target),
+      ]);
+      sessionStorage.removeItem(key);
+      setSessions(latest);
+      localStorage.setItem("ft-doc-change", crypto.randomUUID());
     } catch (e) {
-      setError((e as Error).message);
+      setError(
+        accepted
+          ? "Đã nhận yêu cầu. Không tải được lịch sử mới nhất, hãy tải lại hội thoại."
+          : (e as Error).message,
+      );
     } finally {
       submitLock.current = false;
       setSending(false);
-      setUploading(false);
+      setUploading(undefined);
+      setSubmitting(false);
       if (mounted.current && mode === "user") void refreshAccount();
     }
   }
@@ -508,7 +704,7 @@ export function useChat() {
     history.replaceState(
       null,
       "",
-      `/chat?${new URLSearchParams({ session: run.session, run: run.id })}`,
+      `/chat?${new URLSearchParams({ session: run.session, run: run.id, ...(publicOnly ? { guest: "1" } : {}) })}`,
     );
   }
   return {
@@ -529,6 +725,13 @@ export function useChat() {
     sending,
     loading,
     uploading,
+    submitting,
+    revision,
+    partialRun,
+    deciding,
+    decide,
+    resumeObservation,
+    onStatus,
     send,
     canSend,
     qaNotice,

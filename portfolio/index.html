@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Tìm số liệu trong báo cáo tài chính tiếng Việt, kiểm tra phép tính và lần về từng ô trên trang gốc. Khám phá bản demo công khai của FinTrace.">
+<title>FinTrace · Trợ lý phân tích báo cáo tài chính</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Đến nội dung</a>
+<header>
+ <div class="bar">
+  <a class="brand" href="#home" aria-label="FinTrace trang chủ"><img src="icon.svg" alt="" width="38" height="38">FinTrace</a>
+  <nav aria-label="Chính"><a href="#demo">Hội thoại mẫu</a><a href="#library">Báo cáo</a><a href="https://github.com/VuongQuocAn/vietnamese-financial-multi-agent" rel="noreferrer">GitHub ↗</a></nav>
+  <button id="theme" aria-label="Đổi giao diện sáng hoặc tối" title="Đổi giao diện"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 010 18z" fill="currentColor"/></svg></button>
+  <a class="action enter" href="https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/chat">Mở FinTrace <span aria-hidden="true">↗</span></a>
+ </div>
+</header>
+<main id="main">
+ <section id="home">
+  <div class="intro">
+   <div class="lead"><span aria-hidden="true"><i></i><i></i><i></i></span> Phân tích báo cáo tài chính</div>
+   <h1>Đọc báo cáo.<br>Hiểu từng con số.</h1>
+   <p>Đặt câu hỏi bằng tiếng Việt. Theo dõi cách các tác nhân AI tìm số liệu, thực hiện phép tính và dẫn bạn về đúng trang báo cáo.</p>
+   <div class="tools"><a class="action" href="#demo">Khám phá demo <span aria-hidden="true">→</span></a><a href="#library">Xem báo cáo mẫu</a></div>
+   <small>Demo có sẵn · Không cần đăng nhập</small>
+  </div>
+  <figure aria-label="Ví dụ tính tăng trưởng doanh thu thuần từ hai ô trên trang 7">
+   <canvas id="wave" width="1000" height="1000" aria-hidden="true"></canvas>
+   <div class="sheet">
+    <div class="file"><svg width="22" height="26" viewBox="0 0 22 26" stroke="currentColor" stroke-width="1.6" fill="none" aria-hidden="true"><path d="M3 1h10l6 6v18H3zM13 1v7h6M6 14h10M6 19h7"/></svg>Vicem Bao bì Bút Sơn <small>Trang 7</small></div>
+    <h2>Doanh thu thuần</h2>
+    <table><thead><tr><th>Năm 2025</th><th>Năm 2024</th></tr></thead>
+    <tbody><tr><td>450.474.531.227</td><td>355.507.372.286</td></tr></tbody></table>
+    <div class="unit">Đơn vị VND</div>
+    <svg class="links" viewBox="0 0 320 62" aria-hidden="true"><path d="M80 4 V16 Q80 30 94 30 H146 Q160 30 160 44 V62 M240 4 V16 Q240 30 226 30 H174 Q160 30 160 44" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="80" cy="5" r="4"/><circle cx="240" cy="5" r="4"/><circle cx="160" cy="49" r="5"/></svg>
+    <a href="#growth" class="result"><span>Tăng trưởng<br><b>26,71%</b></span><strong>Xem phép tính →</strong></a>
+   </div>
+  </figure>
+ </section>
+ <section id="demo" hidden>
+  <div class="heading"><h1 tabindex="-1">Hội thoại mẫu</h1><span>Đã ghi sẵn · Không gọi AI</span></div>
+  <div class="studio">
+   <aside><strong>Vicem Bao bì Bút Sơn</strong><small>Báo cáo tài chính 2025</small><div id="questions" role="group" aria-label="Chọn câu hỏi"></div></aside>
+   <article>
+    <div id="question"></div>
+    <div class="by"><img src="icon.svg" width="27" height="27" alt="">FinTrace</div>
+    <div id="answer" aria-live="polite"></div>
+    <div id="sources" aria-label="Chọn trang nguồn"></div>
+    <div id="evidence" aria-live="polite"></div>
+   </article>
+  </div>
+ </section>
+ <section id="library" hidden><div class="heading"><h1 tabindex="-1">Báo cáo mẫu</h1><span>7 báo cáo công khai</span></div>
+  <div class="shelf"><div><h2>Vicem Bao bì Bút Sơn</h2><p>2021 · 2022 · 2023 · 2024 · 2025</p><a href="#demo">Xem hỏi đáp năm 2025 →</a></div>
+  <div><h2>Xi măng Bỉm Sơn</h2><p>2024 · 2025</p><a class="workspace" href="https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/documents?guest=1">Mở thư viện mẫu ↗</a></div></div>
+ </section>
+ <div id="connection" hidden>
+  <div><strong id="status" role="status">Đang kết nối máy chủ…</strong><small id="hint">Bạn có thể xem ví dụ trong lúc chờ.</small></div>
+  <button id="retry" hidden>Thử lại</button>
+  <a id="go" class="action" hidden href="https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/chat?guest=1">Mở demo đầy đủ →</a>
+ </div>
+</main>
+<footer><a href="#home">FinTrace</a><span>Trợ lý AI cho báo cáo tài chính tiếng Việt</span><a href="https://github.com/VuongQuocAn/vietnamese-financial-multi-agent" rel="noreferrer">Mã nguồn ↗</a></footer>
+</body></html>

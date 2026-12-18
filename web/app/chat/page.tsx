@@ -26,6 +26,7 @@ import "./evidence.css";
 import { brand, prompts } from "@/lib/brand";
 import "./chat.css";
 import "./activity.css";
+import "./progress.css";
 
 const Flow = dynamic(() => import("@/components/flow"), { ssr: false });
 const Viewer = dynamic(
@@ -88,7 +89,7 @@ export default function Chat() {
       if (chat.pane.current) chat.pane.current.scrollTop = scroll.current;
     });
   }
-  const empty = !loading && !runs.length;
+  const empty = !loading && !runs.length && !scope?.reports?.length && !chat.submitting;
   return (
     <div className="workspace">
       {side && (
@@ -138,7 +139,7 @@ export default function Chat() {
               {mode === "local" ? <ThemeButton /> : <AccountButton />}
             </>
           )}
-          {current && (
+          {current && current.state !== "waiting_document" && (
             <button
               className="open-activity"
               aria-label="Mở luồng xử lý"
@@ -160,16 +161,8 @@ export default function Chat() {
             <div className="brand-orbit">
               <Mark size={49} />
             </div>
-            <h2>
-              {scope?.reports?.length
-                ? "Bạn muốn hỏi gì về báo cáo?"
-                : "Bạn muốn tìm hiểu điều gì?"}
-            </h2>
-            <p>
-              {scope?.reports?.length
-                ? "Đọc chỉ tiêu, so sánh các kỳ hoặc kiểm tra một phép tính."
-                : "Đặt câu hỏi về báo cáo tài chính và kiểm tra từng nguồn trích dẫn."}
-            </p>
+            <h2>Bạn muốn tìm hiểu điều gì?</h2>
+            <p>Đặt câu hỏi về báo cáo tài chính và kiểm tra từng nguồn trích dẫn.</p>
           </div>
         ) : !loading ? (
           <Conversation chat={chat} explore={explore} open={open} />

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useLayoutEffect, useState } from "react";
+import { useRef, useLayoutEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -10,14 +10,13 @@ import {
 import Link from "next/link";
 import { useAccount } from "@/components/account";
 import { ChatModelPicker } from "@/components/chat-model-picker";
-import Attachment, { attachmentName } from "@/components/chat-attachment";
+import { fileSize } from "@/components/chat-attachment";
 import type { ChatState } from "./use-chat";
 
 export function Composer({ chat }: { chat: ChatState }) {
   const {
     scope,
     session,
-    removeReport,
     question,
     setQuestion,
     files,
@@ -35,25 +34,13 @@ export function Composer({ chat }: { chat: ChatState }) {
     setError,
     away,
     jump,
-    uploading,
+    submitting,
   } = chat;
   const { mode, access, allowAction, openLogin, openAccess, openSettings } =
     useAccount();
   const input = useRef<HTMLInputElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [statuses, updateStatuses] = useState<Record<string, string>>({});
-  const onStatus = useCallback((id: string, message: string) => {
-    updateStatuses((prev) =>
-      prev[id] === message ? prev : { ...prev, [id]: message },
-    );
-  }, []);
-  const messages =
-    scope?.reports?.map((r) => statuses[r.document]).filter(Boolean) ?? [];
-  const summary =
-    messages.find((s) => s !== "Sẵn sàng hỏi đáp") ||
-    messages[0] ||
-    "Xem trạng thái";
   const disabled = sending || loading || busy;
   useLayoutEffect(() => {
     const el = text.current;
@@ -131,30 +118,6 @@ export function Composer({ chat }: { chat: ChatState }) {
             Xem mức sử dụng
           </button>
         )}
-        {!!scope?.reports?.length && (
-          <details key={session} className="attached-reports">
-            <summary>
-              <FileText size={16} />
-              {scope.reports.length} báo cáo đính kèm
-              <span role="status">{summary}</span>
-            </summary>
-            <div>
-              {scope.reports.map((r, i) => (
-                <Attachment
-                  key={r.document}
-                  id={r.document}
-                  coverage={r.coverage}
-                  session={session}
-                  onStatus={onStatus}
-                  number={i + 1}
-                  removeDisabled={disabled}
-                  readOnly={chat.readOnly}
-                  onRemove={() => removeReport(r.document)}
-                />
-              ))}
-            </div>
-          </details>
-        )}
       </div>
       {chat.readOnly ? (
         <div className="sample-note">
@@ -207,18 +170,17 @@ export function Composer({ chat }: { chat: ChatState }) {
               e.target.value = "";
             }}
           />
-          {!!files.length && (
+          {!!files.length && !submitting && (
             <div className="file-queue">
               {files.map((f, i) => {
-                const label = attachmentName(
-                  f.name,
-                  (scope?.reports?.length ?? 0) + i + 1,
-                );
+                const label = f.name;
                 return (
                   <div key={i} className="pending-file">
                     <FileText size={17} />
-                    <span>{label}</span>
-                    {uploading ? "Đang tải…" : null}
+                    <span title={label}>
+                      {label}
+                      <small>{fileSize(f.size)} · Chờ gửi</small>
+                    </span>
                     <button
                       type="button"
                       disabled={sending}
@@ -232,7 +194,7 @@ export function Composer({ chat }: { chat: ChatState }) {
               })}
             </div>
           )}
-          {files.length > 0 && (
+          {files.length > 0 && !submitting && (
             <p className="upload-cost-note">
               {mode === "user" && !access?.ocr_enabled
                 ? "Tải lên và OCR đang tạm dừng. Xem lại quyền trong tài khoản."
@@ -244,8 +206,16 @@ export function Composer({ chat }: { chat: ChatState }) {
             id="question"
             rows={1}
             aria-label="Câu hỏi"
-            placeholder="Hỏi về báo cáo, chỉ tiêu hoặc phép tính…"
-            value={question}
+            placeholder={
+              submitting
+                ? "Đang gửi…"
+                : busy
+                  ? "Soạn câu tiếp theo trong lúc chờ…"
+                  : scope?.reports?.length
+                    ? "Hỏi về báo cáo đã đính kèm…"
+                    : "Hỏi về báo cáo, chỉ tiêu hoặc phép tính…"
+            }
+            value={submitting ? "" : question}
             disabled={sending || loading}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => {
