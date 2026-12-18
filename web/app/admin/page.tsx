@@ -54,7 +54,9 @@ function section() {
 async function request<T>(action?: Action, payload?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch("/api/admin" + (action ? "/" + action : ""), {
     cache: "no-store",
-    signal,
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
+      : AbortSignal.timeout(15000),
     ...(action
       ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }
       : {}),
@@ -74,6 +76,8 @@ async function request<T>(action?: Action, payload?: object, signal?: AbortSigna
 }
 
 function explain(error: unknown) {
+  if (error instanceof DOMException && error.name === "TimeoutError")
+    return "Máy chủ chưa phản hồi. Hãy tải lại dữ liệu để kiểm tra kết quả trước khi thử lại.";
   return error instanceof Error && !(error instanceof TypeError)
     ? error.message
     : "Mất kết nối. Hãy tải lại dữ liệu để kiểm tra kết quả.";

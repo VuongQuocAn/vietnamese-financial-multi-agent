@@ -8,9 +8,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import { ChevronUp, LogIn, UserRound } from "lucide-react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { WorkspaceStart, connectWorkspace, type Startup } from "./workspace-start";
@@ -104,6 +106,16 @@ export function useAccount() {
   return account;
 }
 
+// Keep explicit public demos isolated on reload and when opening another tab.
+export function WorkspaceLink({ href, ...props }: ComponentProps<typeof Link> & { href: string }) {
+  // Startup also renders the brand link before the provider mounts.
+  const account = useContext(Context);
+  if (account?.publicOnly && /^\/(chat|documents|graph|evidence)(?:[/?]|$)/.test(href)) {
+    href += (href.includes("?") ? "&" : "?") + "guest=1";
+  }
+  return <Link {...props} href={href} />;
+}
+
 const cloud = process.env.NEXT_PUBLIC_FINTRACE_MODE === "cloud";
 const switchKey = "ft-auth-change";
 const authMessages: Record<string, string> = {
@@ -133,7 +145,8 @@ function notifyTabs() {
 
 function storedTheme(): Preferences["theme"] {
   try {
-    const theme = localStorage.getItem("ft-theme");
+    const guest = new URLSearchParams(location.search).get("guest") === "1";
+    const theme = (guest && sessionStorage.getItem("ft-guest:theme")) || localStorage.getItem("ft-theme");
     if (theme === "light" || theme === "dark") return theme;
   } catch {}
   return "system";
@@ -307,7 +320,7 @@ function Session({ children, home }: { children: ReactNode; home: boolean }) {
         setPhase("ready");
         return;
       }
-      if (["/chat", "/documents"].includes(url.pathname) && url.searchParams.get("guest") === "1") {
+      if (/^\/(chat|documents|graph|evidence)(?:\/|$)/.test(url.pathname) && url.searchParams.get("guest") === "1") {
         document.documentElement.dataset.ftGuest = "true";
         setPublicOnly(true);
         setPhase("ready");
@@ -463,7 +476,8 @@ function Session({ children, home }: { children: ReactNode; home: boolean }) {
     }
     applyTheme(theme);
     try {
-      localStorage.setItem("ft-theme", theme);
+      if (publicOnly) sessionStorage.setItem("ft-guest:theme", theme);
+      else localStorage.setItem("ft-theme", theme);
     } catch {}
   }
 

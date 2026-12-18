@@ -528,6 +528,30 @@
   column-gap: 6px;
   position: relative;
 }
+.upload-review {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  background: var(--tint);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 10px 14px;
+  border-radius: 12px;
+  margin-bottom: 8px;
+}
+.upload-review p {
+  flex: 1 1 300px;
+  overflow-wrap: anywhere;
+  max-height: 14vh;
+  overflow: auto;
+}
+.upload-review button {
+  color: var(--accent);
+  font-weight: 600;
+  min-height: 36px;
+}
 .composer-context .error-banner {
   width: 100%;
 }

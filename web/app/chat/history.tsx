@@ -3,7 +3,7 @@ import { ManageItem } from "@/components/manage-item";
 import { publicText } from "@/lib/reading";
 import { processing, type ChatSession } from "./background-jobs";
 import { useState } from "react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/account";
 import {
   FolderOpen,
   Network,
@@ -92,7 +92,7 @@ export function History({
     setError,
     current,
   } = chat;
-  const { mode, publicOnly } = useAccount();
+  const { mode } = useAccount();
   const [filter, search] = useState("");
   const rows = sessions.filter((s) =>
     publicText(s.title, "Hội thoại về báo cáo")
@@ -137,9 +137,7 @@ export function History({
           href={
             session && !chat.readOnly
               ? "/documents?session=" + session
-              : publicOnly
-                ? "/documents?guest=1"
-                : "/documents"
+              : "/documents"
           }
         >
           <FolderOpen size={18} />

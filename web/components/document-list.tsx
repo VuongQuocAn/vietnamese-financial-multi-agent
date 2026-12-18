@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/account";
 import { useRouter } from "next/navigation";
 import {
   BookOpen,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Copy, Settings2, X } from "lucide-react";
 import {
   aiMode,
@@ -322,7 +322,7 @@ export function Dialog({ data, state, members, close, error, open, save, busy }:
     if (busy && hasForm) return;
     if (!dirty.current || window.confirm("Bỏ các thay đổi chưa lưu?")) close();
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();

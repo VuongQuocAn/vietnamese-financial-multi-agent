@@ -1,7 +1,7 @@
 import { AnswerFeedback } from "./feedback";
 import Attachment, { Uploading } from "@/components/chat-attachment";
 import { Network } from "lucide-react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/account";
 import { stateLabel, type Run } from "@/lib/api";
 import { agents, snapshot } from "@/lib/agent-state";
 import { AgentIcon } from "@/components/agent-icon";

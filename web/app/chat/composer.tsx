@@ -7,7 +7,7 @@ import {
   Paperclip,
   X,
 } from "lucide-react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/account";
 import { useAccount } from "@/components/account";
 import { ChatModelPicker } from "@/components/chat-model-picker";
 import { fileSize } from "@/components/chat-attachment";
@@ -95,6 +95,18 @@ export function Composer({ chat }: { chat: ChatState }) {
             </p>
             <button aria-label="Đóng thông báo" onClick={() => setError("")}>
               <X size={17} />
+            </button>
+          </div>
+        )}
+        {!chat.readOnly && !loading && chat.unconfirmed.length > 0 && (
+          <div className="upload-review">
+            <p role="status">
+              <strong>Chưa xác nhận tệp</strong> · {chat.unconfirmed.join(", ")}.
+              Kiểm tra hội thoại và đính kèm lại tệp còn thiếu. FinTrace không tự
+              gửi lại.
+            </p>
+            <button type="button" disabled={sending} onClick={chat.reviewUploads}>
+              {sending ? "Đang cập nhật…" : "Đã kiểm tra tệp"}
             </button>
           </div>
         )}

@@ -1,6 +1,5 @@
 "use client";
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -8,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useSearchParams } from "next/navigation";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/account";
 import {
   Aperture,
   ArrowLeft,
@@ -130,7 +129,7 @@ function buildQuery(url: URLSearchParams) {
 export default function GraphExplorer() {
   const params = useSearchParams();
   const q = buildQuery(new URLSearchParams(params.toString()));
-  const { mode: account, reducedMotion, openLogin } = useAccount();
+  const { mode: account, reducedMotion, openLogin, publicOnly } = useAccount();
   const requested = params.get("library");
   const library =
     account === "local"
@@ -161,15 +160,12 @@ export default function GraphExplorer() {
   const [legend, showLegend] = useState(false);
   const [enabled, enable] = useState(true);
   const [step, replay] = useState(-1);
+  const [paused, pause] = useState(false);
   const [command, send] = useState<{ action: Command }>();
   const [checked, check] = useState<string[]>([]);
   const root = useRef<HTMLElement>(null);
   const [full, maximize] = useState(false);
   const [fallback, fail] = useState(false);
-  const onFallback = useCallback(() => {
-    panel("list");
-    fail(true);
-  }, [panel, fail]);
   const [picking, selectRuntime] = useState("");
   const [filter, narrow] = useState("");
   const [viewed, view] = useState("");
@@ -226,12 +222,18 @@ export default function GraphExplorer() {
     : "Đường nối biểu thị quan hệ chứa";
   const title = current?.label || model?.nodes[0]?.ticker;
   const parent = evidence ? "report" : report ? "company" : "universe";
-  const showPanel =
-    mode === "list" || (mode === "open" && !!(selected || current));
+  const hasScene = !fallback && !!model?.nodes.length;
+  const autoList = fallback && !selected && !current;
+  const list = mode === "list" || (autoList && mode === "open");
+  const showPanel = list || (mode === "open" && !!(selected || current));
   const chat = new URLSearchParams();
   if (session || run?.session) chat.set("session", session || run!.session);
   if (runId) chat.set("run", runId);
   useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFullPage(false);
+    };
+    window.addEventListener("keydown", escape);
     const change = () => maximize(!!document.fullscreenElement);
     const back = () => {
       panel("open");
@@ -248,23 +250,25 @@ export default function GraphExplorer() {
     reduce.addEventListener("change", toggle);
     return () => {
       document.removeEventListener("fullscreenchange", change);
+      window.removeEventListener("keydown", escape);
       window.removeEventListener("popstate", back);
       reduce.removeEventListener("change", toggle);
     };
   }, []);
   useEffect(() => {
-    if (step < 0) return;
+    if (step < 0 || paused) return;
     const t = setTimeout(
       () => replay(step + 1 < order.length ? step + 1 : -1),
       1450,
     );
     return () => clearTimeout(t);
-  }, [step, order.length]);
+  }, [step, paused, order.length]);
 
   function push(next: URLSearchParams, retain = false) {
     if (library && !next.has("library")) next.set("library", library);
     if (session) next.set("session", session);
     if (runId) next.set("run", runId);
+    if (publicOnly) next.set("guest", "1");
     window.history.pushState(null, "", "/graph?" + next);
     panel("open");
     setFactPage(0);
@@ -402,6 +406,12 @@ export default function GraphExplorer() {
       className={"cg-root" + (fullPage ? " cg-max" : "")}
       ref={root}
       data-scope={data?.scope}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          showSettings(false);
+          showLegend(false);
+        }
+      }}
     >
       <div className="cg-top">
         <nav aria-label="Phạm vi đồ thị">
@@ -422,17 +432,21 @@ export default function GraphExplorer() {
               }}
             >
               {account === "user" && (
-                <option value="all">Tất cả tài liệu</option>
+                <option value="all">Tất cả</option>
               )}
-              <option value="public">Thư viện công khai</option>
-              <option value="personal">Tài liệu của tôi</option>
+              <option value="public">Công khai</option>
+              <option value="personal">Cá nhân</option>
             </select>
           )}
-          {model?.scope !== "universe" &&
+          {model && model.scope !== "universe" &&
             tool("Lên một cấp", <ArrowLeft />, back)}
-          <button onClick={() => go("universe")}>
+          <button
+            aria-label="Toàn kho"
+            title="Toàn kho"
+            onClick={() => go("universe")}
+          >
             <Aperture />
-            Toàn kho
+            <span>Toàn kho</span>
           </button>
           {(company || current) && (
             <>
@@ -468,8 +482,8 @@ export default function GraphExplorer() {
           {tool(
             "Danh sách nút",
             <List />,
-            () => panel(mode === "list" ? "open" : "list"),
-            mode === "list",
+            () => panel(list ? (autoList ? "closed" : "open") : "list"),
+            list,
           )}
           {tool(
             "Tùy chỉnh hiển thị",
@@ -551,8 +565,14 @@ export default function GraphExplorer() {
                     {model.reports} báo cáo · {model.snapshots} phiên ·{" "}
                   </>
                 )}
-                {count(model.total_nodes)} nút gốc · {count(model.total_edges)}{" "}
-                cạnh gốc
+                {model.indexing ? (
+                  "Đang đếm nút và cạnh…"
+                ) : (
+                  <>
+                    {count(model.total_nodes)} nút gốc ·{" "}
+                    {count(model.total_edges)} cạnh gốc
+                  </>
+                )}
               </p>
             )}
           </div>
@@ -562,7 +582,7 @@ export default function GraphExplorer() {
                 data={model}
                 selected={active}
                 onSelect={inspect}
-                onFallback={onFallback}
+                onFallback={fail}
                 quality={quality}
                 motion={motion}
                 spin={spin && motion}
@@ -600,19 +620,23 @@ export default function GraphExplorer() {
               <button onClick={back}>Quay lại</button>
             </div>
           )}
-          <div className="cg-tools">
-            {tool("Phóng to", <Plus />, action("in"))}
-            {tool("Thu nhỏ", <Minus />, action("out"))}
-            {tool("Vừa khung", <Expand />, action("fit"))}
-            {tool("Đặt lại góc nhìn", <RotateCcw />, action("reset"))}
-            {selected && tool("Tập trung nút", <Crosshair />, action("focus"))}
-            {selected && tool("Vừa cụm", <Focus />, action("cluster"))}
-            {!reducedMotion &&
-              tool(
-                motion ? "Dừng chuyển động" : "Bật chuyển động",
-                motion ? <Pause /> : <Play />,
-                () => animate(!motion),
-              )}
+          <div className="cg-tools" hidden={!hasScene && !full && !fullPage}>
+            {hasScene && (
+              <>
+                {tool("Phóng to", <Plus />, action("in"))}
+                {tool("Thu nhỏ", <Minus />, action("out"))}
+                {tool("Vừa khung", <Expand />, action("fit"))}
+                {tool("Đặt lại góc nhìn", <RotateCcw />, action("reset"))}
+                {selected && tool("Tập trung nút", <Crosshair />, action("focus"))}
+                {selected && tool("Vừa cụm", <Focus />, action("cluster"))}
+                {!reducedMotion &&
+                  tool(
+                    motion ? "Dừng chuyển động" : "Bật chuyển động",
+                    motion ? <Pause /> : <Play />,
+                    () => animate(!motion),
+                  )}
+              </>
+            )}
             {tool(
               full || fullPage ? "Thoát toàn màn hình" : "Toàn màn hình",
               <Maximize />,
@@ -631,7 +655,7 @@ export default function GraphExplorer() {
               },
             )}
           </div>
-          {path && run && (
+          {path && run && !fallback && (
             <div className="cg-toggle">
               {involved.nodes.length > 0 && (
                 <>
@@ -648,12 +672,20 @@ export default function GraphExplorer() {
                   </button>
                   {enabled && (
                     <button
+                      aria-label={
+                        step < 0
+                          ? "Phát lại đường lập luận"
+                          : paused
+                            ? "Tiếp tục"
+                            : "Tạm dừng"
+                      }
                       onClick={() => {
-                        replay(step < 0 ? 0 : -1);
+                        if (step < 0) replay(0);
+                        pause(step >= 0 && !paused);
                         panel("open");
                       }}
                     >
-                      {step < 0 ? <Play /> : <Pause />}
+                      {step < 0 || paused ? <Play /> : <Pause />}
                       {step < 0 ? "Phát lại" : step + 1 + " / " + order.length}
                     </button>
                   )}
@@ -704,9 +736,17 @@ export default function GraphExplorer() {
                   </button>
                 )}
               </div>
-              <small>{legendText} · Hạt mờ chỉ trang trí</small>
               <small>
-                <Orbit /> Kéo để xoay · Kéo phải để dịch · Cuộn để thu phóng
+                {model.scope === "universe"
+                  ? "Chọn mã doanh nghiệp để xem báo cáo"
+                  : legendText + " · Hạt mờ chỉ trang trí"}
+              </small>
+              <small>
+                {!fallback && (
+                  <>
+                    <Orbit /> Kéo để xoay · Kéo phải để dịch · Cuộn để thu phóng
+                  </>
+                )}
               </small>
             </div>
           )}
@@ -749,7 +789,7 @@ export default function GraphExplorer() {
           <aside className="cg-panel" key={key + mode}>
             <header>
               <strong>
-                {mode === "list"
+                {list
                   ? "Danh sách nút"
                   : selected
                     ? kinds[selected.kind]
@@ -758,7 +798,7 @@ export default function GraphExplorer() {
               {tool("Đóng chi tiết", <X />, () => panel("closed"))}
             </header>
             <div className="cg-scroll">
-              {mode === "list" ? (
+              {list ? (
                 <>
                   {fallback && <p>Chọn từ danh sách để mở dữ liệu.</p>}
                   {notice && <p role="alert">{notice}</p>}
@@ -800,7 +840,7 @@ export default function GraphExplorer() {
                             : "Chuẩn bị đồ thị"}
                         </button>
                       ) : (
-                        <a href={`/documents/${p.document}`}> · Xem tiến độ</a>
+                        <Link href={`/documents/${p.document}`}> · Xem tiến độ</Link>
                       )}
                     </div>
                   ))}

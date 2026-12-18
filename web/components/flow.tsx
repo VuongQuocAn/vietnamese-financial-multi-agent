@@ -44,6 +44,9 @@ const phases = {
   transfer: "Chuyển bước",
   error: "Không đạt",
 };
+const phaseLabel = (phase: Phase, replay: boolean) =>
+  replay && phase === "active" ? "Đã bắt đầu" : phases[phase];
+
 const eventLabel = (e: FlowEvent) =>
   (agents.find(([id]) => id === e.stage)?.[1] ||
     { conversation: "Câu hỏi", recovery: "Bổ sung" }[e.stage] ||
@@ -77,6 +80,7 @@ function Inspection({
   trace,
   run,
   done,
+  replay,
   onOpen,
   stream,
   seek,
@@ -85,6 +89,7 @@ function Inspection({
   trace: Trace;
   run: Run;
   done: boolean;
+  replay: boolean;
   onOpen: (n: number) => void;
   stream: FlowEvent[];
   seek?: (i: number) => void;
@@ -141,7 +146,7 @@ function Inspection({
         ? "Đủ căn cứ cho bước này"
         : node.phase === "idle" && done
           ? "Không có sự kiện"
-          : phases[node.phase];
+          : phaseLabel(node.phase, replay);
   const tools = stream.filter(
     (e) => e.stage === "calculator" && e.phase === "end",
   ).length;
@@ -164,7 +169,7 @@ function Inspection({
               ? obligations.length +
                 " yêu cầu cần đối chiếu" +
                 (outputs.length ? " · " + outputs.length + " đầu ra" : "")
-              : "Đang chờ kế hoạch xử lý."}
+              : "Chưa ghi nhận kế hoạch xử lý."}
           </p>
         )}
         {data && (
@@ -427,17 +432,23 @@ export default function Flow({
     playing(false);
     show(true);
   }
-  const busy = !hidden && (live || play);
+  const replaying = play && max > 0 && index < max;
+  const busy = !hidden && (live || replaying);
   const title = live
     ? run.result?.replay_of
       ? "Dữ liệu lưu"
-      : "Đang xử lý"
-    : replay
-      ? "Phát lại · thời gian minh họa"
+      : stateLabel(run.state)
+    : replay && max > 0
+      ? replaying
+        ? "Phát lại · thời gian minh họa"
+        : done
+          ? "Đã phát xong"
+          : "Phát lại · tạm dừng"
       : "Lịch sử xử lý";
   return (
     <dialog
       className="flow"
+      data-running={busy}
       ref={dialog}
       aria-label="Sơ đồ tác nhân"
       onCancel={(e) => {
@@ -561,7 +572,6 @@ export default function Flow({
         >
           <div
             className="plane"
-            data-running={busy}
             style={{
               width,
               height,
@@ -601,8 +611,11 @@ export default function Flow({
                   {kind === "moving" && busy && (
                     <circle
                       key={trace.last?.seq}
-                      r="5"
-                      style={{ offsetPath: 'path("' + path + '")' }}
+                      r="6"
+                      style={{
+                        offsetPath: 'path("' + path + '")',
+                        animationDuration: 650 / speed + "ms",
+                      }}
                     />
                   )}
                 </g>
@@ -614,8 +627,9 @@ export default function Flow({
                 data-node={n.key}
                 data-phase={n.phase}
                 data-current={current === n}
+                aria-current={current === n ? "step" : undefined}
                 aria-pressed={chosen === n}
-                aria-label={n.label + " · " + phases[n.phase]}
+                aria-label={n.label + " · " + phaseLabel(n.phase, replay)}
                 className="station"
                 style={{ left: n.x, top: n.y }}
                 onClick={() => inspect(n)}
@@ -628,6 +642,7 @@ export default function Flow({
           </div>
         </div>
         <div className="legend">
+          <strong>Chọn một bước để xem chi tiết</strong>
           <span>Dự kiến</span>
           <span>Đã ghi nhận</span>
           <span>Bước hiện tại</span>
@@ -641,6 +656,7 @@ export default function Flow({
           trace={trace}
           run={run}
           done={done}
+          replay={replay}
           onOpen={(n) => {
             playing(false);
             onOpen(n);
@@ -650,6 +666,7 @@ export default function Flow({
         />
         <button
           className="icon-button"
+          aria-expanded={detail}
           title={detail ? "Thu gọn chi tiết" : "Mở chi tiết"}
           onClick={() => show(!detail)}
         >
@@ -660,7 +677,7 @@ export default function Flow({
         {!live && max >= 0 ? (
           <>
             <div className="transport">
-              <button title="Phát lại từ đầu" onClick={restart}>
+              <button title="Phát lại từ đầu" disabled={!max} onClick={restart}>
                 <RotateCcw size={17} />
               </button>
               <button
@@ -672,7 +689,8 @@ export default function Flow({
               </button>
               <button
                 className="play"
-                title={play ? "Tạm dừng" : "Phát"}
+                disabled={!max}
+                title={replaying ? "Tạm dừng" : "Phát"}
                 onClick={() => {
                   if (play) playing(false);
                   else if (index === max) restart();
@@ -682,7 +700,7 @@ export default function Flow({
                   }
                 }}
               >
-                {play ? <Pause size={18} /> : <Play size={18} />}
+                {replaying ? <Pause size={18} /> : <Play size={18} />}
               </button>
               <button
                 title="Bước sau"

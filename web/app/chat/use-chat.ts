@@ -15,6 +15,16 @@ import { prompts, demoQuestion } from "@/lib/brand";
 import { trackBackground, type Pin, type ChatSession } from "./background-jobs";
 
 type Upload = { file: File; percent?: number };
+type Pending = {
+  signature?: string;
+  client_key?: string;
+  files?: string[];
+  size?: number;
+};
+function pendingTurn(key: string): Pending | null {
+  return JSON.parse(sessionStorage.getItem(key) || "null");
+}
+
 function sendFile(body: FormData, progress: (percent: number) => void) {
   return new Promise<Document & { run?: { id: string } }>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -104,9 +114,7 @@ export function useChat() {
   const [deciding, setDeciding] = useState(false);
 
   const submitLock = useRef(false);
-  const uploadKeys = useRef(
-    new WeakMap<File, { signature: string; client_key: string }>(),
-  );
+  const [unconfirmed, setUnconfirmed] = useState<string[]>([]);
   const pane = useRef<HTMLDivElement>(null);
   const initialRun = useRef("");
   const follow = useRef(true);
@@ -148,8 +156,32 @@ export function useChat() {
   const busy = runs.some((r) =>
     ["waiting_document", "queued", "running"].includes(r.state),
   );
+  // A lost response may already have created a turn. Never infer this from text.
+  const reconcile = useCallback(
+    (id: string, rows: Run[], opening = false) => {
+      const key = prefix + "eo-pending-" + id;
+      const pending = pendingTurn(key);
+      const sent =
+        pending?.client_key && rows.find((r) => r.client_key === pending.client_key);
+      const draftKey = prefix + "eo-draft-" + id;
+      if (sent) {
+        sessionStorage.removeItem(key);
+        if (sessionStorage.getItem(draftKey) === sent.question)
+          sessionStorage.removeItem(draftKey);
+        setUnconfirmed([]);
+        setFiles((old) =>
+          old.filter(
+            (f) => f.name !== pending.files?.[0] || f.size !== pending.size,
+          ),
+        );
+        setError("");
+      } else if (opening) setUnconfirmed(pending?.files ?? []);
+      if (opening || sent) setQuestion(sessionStorage.getItem(draftKey) || "");
+    },
+    [prefix],
+  );
   const pickSession = useCallback(
-    async (id: string, target?: string, keepDraft = false) => {
+    async (id: string, target?: string | number, keepDraft = false) => {
       if (!mounted.current) return;
       const order = ++requested.current;
       const rows = await api<Run[]>(`/sessions/${id}/runs`);
@@ -159,30 +191,24 @@ export function useChat() {
         location.pathname !== "/chat"
       )
         return;
+      const runId = typeof target === "number" ? rows[target - 1]?.id : target;
+      if (typeof target === "number") initialRun.current = runId ?? "";
       const chosen =
-        target && rows.some((r) => r.id === target)
-          ? target
+        runId && rows.some((r) => r.id === runId)
+          ? runId
           : rows.at(-1)?.id || "";
       setConnected(true);
       if (id !== activeSession.current) {
         follow.current = true;
         if (keepDraft) {
-          const draft = sessionStorage.getItem(prefix + "eo-draft-");
-          if (draft) sessionStorage.setItem(prefix + "eo-draft-" + id, draft);
-          sessionStorage.removeItem(prefix + "eo-draft-");
+          for (const key of [prefix + "eo-draft-", prefix + "eo-pending-"]) {
+            const value = sessionStorage.getItem(key);
+            if (value) sessionStorage.setItem(key + id, value);
+            sessionStorage.removeItem(key);
+          }
         } else {
           setFiles([]);
-          const key = prefix + "eo-pending-" + id;
-          const pending = JSON.parse(sessionStorage.getItem(key) || "null");
-          const draftKey = prefix + "eo-draft-" + id;
-          const draft = sessionStorage.getItem(draftKey) || "";
-          const sent =
-            pending && rows.find((r) => r.client_key === pending.client_key);
-          if (sent) {
-            sessionStorage.removeItem(key);
-            if (sent.question === draft) sessionStorage.removeItem(draftKey);
-          }
-          setQuestion(sessionStorage.getItem(draftKey) || "");
+          reconcile(id, rows, true);
         }
         setAway(false);
       }
@@ -201,7 +227,7 @@ export function useChat() {
       history.replaceState(null, "", `/chat?${params}`);
       localStorage.setItem(prefix + "eo-session", id);
     },
-    [prefix, publicOnly],
+    [prefix, publicOnly, reconcile],
   );
   useEffect(() => {
     let alive = true;
@@ -212,6 +238,10 @@ export function useChat() {
 
         setSessions(rows);
         const params = new URLSearchParams(location.search);
+        if (mode !== "guest" && params.get("draft") === "1") {
+          reconcile("", [], true);
+          return;
+        }
         const example = mode === "guest" ? null : params.get("example");
         if (example === "3") {
           setQuestion(demoQuestion);
@@ -230,9 +260,14 @@ export function useChat() {
             : (rows.find((s) => s.id === id) ??
               (mode === "guest" ? sample : undefined));
         if (found) {
-          const target = params.get("run") || undefined;
+          const target = params.get("run");
+          const sampleId = params.get("sample") || "";
+          const sampleIndex =
+            publicOnly && found.scope === "public" && /^[1-5]$/.test(sampleId)
+              ? Number(sampleId)
+              : undefined;
           if (target) initialRun.current = target;
-          await pickSession(found.id, target);
+          await pickSession(found.id, target || sampleIndex);
         } else {
           setQuestion(sessionStorage.getItem(prefix + "eo-draft-") || "");
         }
@@ -247,7 +282,7 @@ export function useChat() {
       mounted.current = false;
       alive = false;
     };
-  }, [pickSession, prefix, mode]);
+  }, [pickSession, prefix, mode, publicOnly, reconcile]);
   useEffect(() => {
     if (!loading && !sending && mode !== "guest")
       trackBackground(prefix, sessions, session);
@@ -255,9 +290,10 @@ export function useChat() {
 
   // Only read the existing turn after a reconnect or a recovery action.
   // Resuming observation never posts a question.
-  const sync = useEffectEvent(async () => {
+  async function sync(review = false) {
     if (!mounted.current || sending || loading || mode === "guest") return;
-    const order = requested.current;
+    const order = ++requested.current;
+    if (review) setSending(true);
     try {
       const [rows, latest] = await Promise.all([
         api<ChatSession[]>("/sessions"),
@@ -266,7 +302,12 @@ export function useChat() {
       if (!mounted.current || order !== requested.current || submitLock.current)
         return;
       setSessions(rows);
+      if (review) {
+        setUnconfirmed([]);
+        setError("");
+      }
       if (session) {
+        reconcile(session, latest);
         setRuns(latest);
         const last = latest.at(-1);
         if (last && last.id !== runs.at(-1)?.id && follow.current)
@@ -276,12 +317,15 @@ export function useChat() {
       if (latest.some((r) => r.state === "waiting_document") || !connected)
         reconnect((v) => v + 1);
     } catch (e) {
-      setError((e as Error).message);
+      if (order === requested.current) setError((e as Error).message);
+    } finally {
+      if (review) setSending(false);
     }
-  });
+  }
+  const refreshHistory = useEffectEvent(() => void sync());
   useEffect(() => {
     const handler = () => {
-      if (!document.hidden) void sync();
+      if (!document.hidden) refreshHistory();
     };
     const background = (e: Event) => {
       const rows = (e as CustomEvent<ChatSession[]>).detail;
@@ -501,6 +545,7 @@ export function useChat() {
     setRuns([]);
     setEvents([]);
     setFiles([]);
+    setUnconfirmed([]);
     setQuestion(sessionStorage.getItem(prefix + "eo-draft-") || "");
     setAway(false);
     setError("");
@@ -533,6 +578,13 @@ export function useChat() {
   }
   async function ensureSession() {
     if (session) return session;
+    // Before a session ID exists, restore this draft instead of a prior conversation.
+    editQuestion(question);
+    sessionStorage.setItem(
+      prefix + "eo-pending-",
+      JSON.stringify({ files: files.length ? files.map((f) => f.name) : unconfirmed }),
+    );
+    history.replaceState(null, "", "/chat?draft=1");
     const row = await api<Session>("/sessions", { method: "POST" });
     setSessions((old) => [row, ...old]);
     await pickSession(row.id, undefined, true);
@@ -572,6 +624,7 @@ export function useChat() {
     !loading &&
     !busy &&
     !sending &&
+    !unconfirmed.length &&
     (hasQuestion || files.length > 0);
   async function send(e: React.FormEvent) {
     e.preventDefault();
@@ -589,6 +642,7 @@ export function useChat() {
     }
     let accepted = false;
     submitLock.current = true;
+    ++requested.current;
     setSending(true);
     setSubmitting(true);
     setError("");
@@ -600,14 +654,24 @@ export function useChat() {
       for (const [i, file] of files.entries()) {
         if (!mounted.current || activeSession.current !== id) return;
         const prompt = i === files.length - 1 && hasQuestion ? question : "";
-        const signature = turnSignature(prompt, model, [...selectedDocs]);
-        const previous = uploadKeys.current.get(file);
-        const pending =
-          previous?.signature === signature
-            ? previous
-            : { signature, client_key: crypto.randomUUID() };
-        uploadKeys.current.set(file, pending);
-        if (prompt) sessionStorage.setItem(key, JSON.stringify(pending));
+        const signature = turnSignature(
+          prompt,
+          model,
+          prompt ? [...selectedDocs] : [],
+        );
+        const previous = i === 0 ? pendingTurn(key) : null;
+        const retry =
+          previous?.client_key &&
+          previous.signature === signature &&
+          previous.files?.[0] === file.name &&
+          previous.size === file.size;
+        const pending: Pending = {
+          signature,
+          client_key: retry ? previous.client_key : crypto.randomUUID(),
+          files: files.slice(i).map((f) => f.name),
+          size: file.size,
+        };
+        sessionStorage.setItem(key, JSON.stringify(pending));
         setUploading({ file });
         const data = new FormData();
         data.append("file", file);
@@ -652,9 +716,9 @@ export function useChat() {
       }
       if (hasQuestion && !files.length) {
         const signature = turnSignature(question, model, [...selectedDocs]);
-        const old = JSON.parse(sessionStorage.getItem(key) || "null");
+        const old = pendingTurn(key);
         const pending =
-          old?.signature === signature
+          old?.client_key && old.signature === signature
             ? old
             : { signature, client_key: crypto.randomUUID() };
         sessionStorage.setItem(key, JSON.stringify(pending));
@@ -675,14 +739,18 @@ export function useChat() {
       setFiles([]);
       setSubmitting(false);
       sessionStorage.removeItem(prefix + "eo-draft-" + id);
+      sessionStorage.removeItem(key);
       const [latest] = await Promise.all([
         api<ChatSession[]>("/sessions"),
         pickSession(id, target),
       ]);
-      sessionStorage.removeItem(key);
       setSessions(latest);
       localStorage.setItem("ft-doc-change", crypto.randomUUID());
     } catch (e) {
+      if (!accepted && files.length) {
+        const key = prefix + "eo-pending-" + activeSession.current;
+        setUnconfirmed(pendingTurn(key)?.files ?? []);
+      }
       setError(
         accepted
           ? "Đã nhận yêu cầu. Không tải được lịch sử mới nhất, hãy tải lại hội thoại."
@@ -734,6 +802,8 @@ export function useChat() {
     onStatus,
     send,
     canSend,
+    unconfirmed,
+    reviewUploads: () => sync(true),
     qaNotice,
     fileLimit,
     chooseModel,

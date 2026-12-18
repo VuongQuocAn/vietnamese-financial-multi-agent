@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   ArrowUpRight,
@@ -435,7 +435,7 @@ export function AccountDialog(props: Props) {
   const menu = panel === "menu",
     login = panel === "login",
     accessPanel = panel === "access";
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
     return () => node.close();

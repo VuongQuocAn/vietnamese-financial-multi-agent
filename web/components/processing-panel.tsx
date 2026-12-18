@@ -1,7 +1,7 @@
 "use client";
 import { apiUrl } from "@/lib/documents";
 import { type ReactNode, useRef, useState } from "react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/account";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {

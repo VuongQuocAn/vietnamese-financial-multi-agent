@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/account";
 import { useEffect, useState } from "react";
 import { ChevronDown, FileText } from "lucide-react";
 import { api, stateLabels, type DocumentSummary } from "@/lib/documents";

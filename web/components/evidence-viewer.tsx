@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspaceLink } from "./account";
 import { apiUrl } from "@/lib/documents";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
@@ -182,13 +183,14 @@ export function EvidenceViewer({
                   : "PDF chỉ định vị đến trang."
               : "Nguồn này chưa có PDF gốc. Đang hiển thị dữ liệu OCR."}
           </span>
-          <a
+          <WorkspaceLink
+            prefetch={false}
             href={graphLink(run.session, run, number - 1)}
             target="_blank"
             rel="noreferrer"
           >
             Khám phá EF-EG <ArrowUpRight size={14} />
-          </a>
+          </WorkspaceLink>
         </div>
         <div
           key={path}

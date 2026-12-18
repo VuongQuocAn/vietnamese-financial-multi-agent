@@ -53,6 +53,15 @@ td+td{color:var(--aqua);background:var(--sea)}
 .result{justify-content:space-between;color:white;background:var(--button);border-radius:12px;padding:13px 19px;font-size:14px;font-weight:500}
 .result b{font-size:28px;line-height:1.25}
 .result strong{font-size:15px}
+.steps{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:15px 0 7px}
+.steps button{display:flex;align-items:center;justify-content:center;gap:5px;padding:0 8px;border-radius:10px;font-size:14px;color:var(--muted)}
+.steps button:hover{background:var(--tint);color:var(--blue)}
+.steps button[aria-pressed=true]{background:var(--sea);color:var(--aqua)}
+.steps svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.steps:before,.steps:after{content:"";height:1px;flex:1;background:var(--line)}
+.steps button:first-child{order:-1}
+.steps button:last-child{order:1}
+#explain{font-size:14px;min-height:3.1em;color:var(--muted)}
 footer{min-height:80px;color:var(--muted);border-top:1px solid var(--line);gap:20px;font-size:14px}
 footer a:last-child{margin-left:auto}
 .heading{gap:20px;flex-wrap:wrap;margin-bottom:23px}
@@ -73,10 +82,11 @@ article{padding:clamp(25px,3vw,44px);min-height:470px;min-width:0}
 #evidence{font-variant-numeric:tabular-nums;border-left:3px solid var(--aqua);padding:4px 16px;color:var(--muted);white-space:pre-line}
 #connection{flex-wrap:wrap;gap:16px;min-height:88px;padding:18px 0}
 #connection div{margin-right:auto}
-@media(max-height:820px),(max-width:850px){
- main:has(#connection:not([hidden])){display:flex;flex-direction:column;padding-top:4px}
- #connection{order:-1;border-bottom:1px solid var(--line);margin-bottom:16px}
-}
+main:has(#connection:not([hidden])){display:flex;flex-direction:column;padding-top:4px}
+#connection{order:-1;border-bottom:1px solid var(--line);margin-bottom:16px}
+#connection[data-state=ready] strong{color:var(--aqua)}
+#stay,#retry{padding:0 16px;border-radius:12px;background:var(--tint)}
+#stay:hover,#retry:hover{text-decoration:underline}
 #connection strong{font-size:15px}
 #connection .action{min-height:46px}
 #connection[data-state=waiting] strong:before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:10px;background:var(--aqua);animation:pulse 1.5s ease-in-out infinite alternate}
@@ -103,6 +113,16 @@ article{padding:clamp(25px,3vw,44px);min-height:470px;min-width:0}
  .heading{gap:4px 14px;margin-bottom:13px}
  #connection{gap:10px}#connection div{flex:1 1 100%}#connection .action{width:100%}
  .shelf div{padding:21px}.shelf h2{font-size:20px}
+}
+@media(max-width:790px){
+ #connection{min-height:168px;align-content:center}
+ #connection div{min-height:69px}
+ #stay,#retry{width:100%}
+}
+@media(max-width:420px), (min-width:791px) and (max-width:900px){
+ .steps button{font-size:13px;padding:0 4px;gap:3px}
+ .steps{gap:2px}
+ #explain{min-height:4.65em}
 }
 @media(max-width:420px){.file,.file small{font-size:12px}.file{gap:6px}.result{padding:11px 14px}.tools{gap:12px}.tools .action{padding:0 12px}.tools>a:last-child{padding:9px 0}.intro h1{letter-spacing:-.06em}td{font-size:13px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

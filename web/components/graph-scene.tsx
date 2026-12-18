@@ -17,7 +17,7 @@ type Props = {
   overlay: Model;
   selected: string;
   onSelect: (n: CloudNode) => void;
-  onFallback: () => void;
+  onFallback: (failed: boolean) => void;
   quality: number;
   motion: boolean;
   spin: boolean;
@@ -573,13 +573,14 @@ export function GraphScene(props: Props) {
   const { onFallback } = props;
   useEffect(() => {
     if (error) {
-      onFallback();
+      onFallback(true);
       return;
     }
     try {
       engine.current = mount(holder.current!, labels.current!, () =>
         setError(true),
       );
+      onFallback(false);
     } catch {
       queueMicrotask(() => setError(true));
     }
@@ -596,7 +597,7 @@ export function GraphScene(props: Props) {
       <div ref={labels} className="cloud-tags" aria-hidden />
       {error && (
         <div className="cloud-error" role="status">
-          Không thể vẽ WebGL. Chọn trong danh sách để tiếp tục.
+          Không thể hiển thị đồ thị 3D. Bạn vẫn có thể xem dữ liệu trong danh sách.
           <button onClick={() => setError(false)}>Thử lại 3D</button>
         </div>
       )}

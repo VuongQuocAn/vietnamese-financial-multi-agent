@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useEffect, useRef } from "react";
 import { AccountButton, useAccount } from "./account";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/account";
 import { usePathname } from "next/navigation";
 import { ArrowUpRight, Menu, Moon, Sun, X } from "lucide-react";
 import GraphMenuLink from "./graph-menu-link";

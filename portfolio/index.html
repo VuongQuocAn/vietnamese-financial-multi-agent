@@ -19,14 +19,14 @@
   <a class="action enter" href="https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/chat">Mở FinTrace <span aria-hidden="true">↗</span></a>
  </div>
 </header>
-<main id="main">
+<main id="main" tabindex="-1">
  <section id="home">
   <div class="intro">
-   <div class="lead"><span aria-hidden="true"><i></i><i></i><i></i></span> Phân tích báo cáo tài chính</div>
+   <div class="lead"><span aria-hidden="true"><i></i><i></i><i></i></span> Multi-Agent AI · Báo cáo tài chính Việt Nam</div>
    <h1>Đọc báo cáo.<br>Hiểu từng con số.</h1>
-   <p>Đặt câu hỏi bằng tiếng Việt. Theo dõi cách các tác nhân AI tìm số liệu, thực hiện phép tính và dẫn bạn về đúng trang báo cáo.</p>
+   <p>Đặt câu hỏi bằng tiếng Việt, kể cả với bản PDF quét. FinTrace dùng OCR để đọc bảng. Các tác nhân AI tìm số liệu, tính toán và đối chiếu kết luận với trang gốc.</p>
    <div class="tools"><a class="action" href="#demo">Khám phá demo <span aria-hidden="true">→</span></a><a href="#library">Xem báo cáo mẫu</a></div>
-   <small>Demo có sẵn · Không cần đăng nhập</small>
+   <small>Xem mẫu không cần đăng nhập · AI trực tiếp cần cấp quyền</small>
   </div>
   <figure aria-label="Ví dụ tính tăng trưởng doanh thu thuần từ hai ô trên trang 7">
    <canvas id="wave" width="1000" height="1000" aria-hidden="true"></canvas>
@@ -38,6 +38,12 @@
     <div class="unit">Đơn vị VND</div>
     <svg class="links" viewBox="0 0 320 62" aria-hidden="true"><path d="M80 4 V16 Q80 30 94 30 H146 Q160 30 160 44 V62 M240 4 V16 Q240 30 226 30 H174 Q160 30 160 44" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="80" cy="5" r="4"/><circle cx="240" cy="5" r="4"/><circle cx="160" cy="49" r="5"/></svg>
     <a href="#growth" class="result"><span>Tăng trưởng<br><b>26,71%</b></span><strong>Xem phép tính →</strong></a>
+    <div class="steps" role="group" aria-label="Ví dụ phối hợp giữa các tác nhân">
+     <button aria-pressed="true"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Tìm số</button>
+     <button aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 7h8M8 12h1m3 0h1m3 0h.1M8 17h1m3 0h1m3 0h.1"/></svg>Tính toán</button>
+     <button aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 2 3 6v6q1 7 9 10 8-3 9-10V6zM8 12l3 3 5-6"/></svg>Đối chiếu</button>
+    </div>
+    <p id="explain" aria-live="polite">Tác nhân tìm kiếm lấy hai ô cùng dòng mã số 10 trên trang 7.</p>
    </div>
   </figure>
  </section>
@@ -60,9 +66,10 @@
  </section>
  <div id="connection" hidden>
   <div><strong id="status" role="status">Đang kết nối máy chủ…</strong><small id="hint">Bạn có thể xem ví dụ trong lúc chờ.</small></div>
+  <button id="stay" hidden>Ở lại xem mẫu</button>
   <button id="retry" hidden>Thử lại</button>
   <a id="go" class="action" hidden href="https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/chat?guest=1">Mở demo đầy đủ →</a>
  </div>
 </main>
-<footer><a href="#home">FinTrace</a><span>Trợ lý AI cho báo cáo tài chính tiếng Việt</span><a href="https://github.com/VuongQuocAn/vietnamese-financial-multi-agent" rel="noreferrer">Mã nguồn ↗</a></footer>
+<footer><a href="https://github.com/VuongQuocAn/vietnamese-financial-multi-agent#kiến-trúc" rel="noreferrer">Kiến trúc hệ thống ↗</a><span>Trợ lý AI cho báo cáo tài chính tiếng Việt</span><a href="https://github.com/VuongQuocAn/vietnamese-financial-multi-agent" rel="noreferrer">Mã nguồn ↗</a></footer>
 </body></html>

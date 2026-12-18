@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useAccount } from "./account";
 import { canEditDocument } from "@/lib/documents";
 import { ProcessingPanel } from "./processing-panel";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/account";
 import {
   ArrowLeft,
   BookOpen,

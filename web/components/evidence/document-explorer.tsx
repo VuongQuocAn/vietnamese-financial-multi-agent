@@ -1,7 +1,7 @@
 "use client";
 
 import { ReportActions } from "../report-actions";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/account";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { api, canAsk, type Document } from "@/lib/documents";

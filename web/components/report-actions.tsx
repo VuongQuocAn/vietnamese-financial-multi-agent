@@ -16,7 +16,7 @@ export function ReportActions({
   turn?: { session: string; run: string; citation: string };
 }) {
   const router = useRouter();
-  const { mode, openLogin } = useAccount();
+  const { mode, openLogin, publicOnly } = useAccount();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   async function open(action: string) {
@@ -44,6 +44,7 @@ export function ReportActions({
         for (const [key, value] of Object.entries(turn))
           target.searchParams.set(key, value);
       }
+      if (publicOnly) target.searchParams.set("guest", "1");
       location.assign(target.href);
     } catch (e) {
       setError((e as Error).message);

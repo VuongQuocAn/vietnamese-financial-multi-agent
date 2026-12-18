@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "./account";
 import { Check, CircleAlert, FileText, Network, Pause, X } from "lucide-react";
 import { useAccount } from "./account";
 import { ProcessingPanel } from "./processing-panel";
@@ -299,7 +299,7 @@ function Attachment({
   const [error, fail] = useState("");
   const [opening, open] = useState(false);
   const [still, freeze] = useState(false);
-  const { mode } = useAccount();
+  const { mode, publicOnly } = useAccount();
   const editable = !readOnly && canEditDocument(mode, doc ?? null);
   useEffect(() => {
     let live = true,
@@ -372,7 +372,9 @@ function Attachment({
         `/reports/${id}/${doc.latest_result.attempt_id}/graph`,
         { method: "POST" },
       );
-      location.assign(url);
+      const target = new URL(url, location.origin);
+      if (publicOnly) target.searchParams.set("guest", "1");
+      location.assign(target.href);
     } catch (e) {
       fail((e as Error).message);
       open(false);

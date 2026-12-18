@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/account";
 import { usePathname, useSearchParams } from "next/navigation";
 
 export default function GraphMenuLink() {
