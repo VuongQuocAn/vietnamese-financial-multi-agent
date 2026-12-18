@@ -111,3 +111,11 @@ Chỉ công bố phạm vi chưa đủ sau thao tác chủ động. Giữ trang 
 Chọn trang tĩnh Free tách khỏi hai container có thể ngủ. Không chuyển OAuth sang miền này. Chỉ GET health chia sẻ trạng thái sẵn sàng cho đúng origin, không cho cookie. Mở mẫu đầy đủ bằng tham số Guest để tránh hiện lịch sử trên máy đã đăng nhập. Không đặt PDF hay vết gọi nội bộ trên CDN.
 
 Giữ một backend ghi. Câu hỏi kèm PDF lưu ở lượt chờ cùng hội thoại và phạm vi tài liệu. Gắn khóa yêu cầu trước khi gửi, kiểm tra quyền và ngân sách trước QA. Xác nhận từng lượt nếu dùng tài liệu thiếu. SSE chỉ truyền trạng thái, không dùng kết nối lại để gửi lại thao tác trả phí. Không thêm migration, thay thuật toán tài chính hoặc bật AI công khai.
+
+## WEB-07 · Chuyển tiếp Guest và gửi tài liệu khi kết nối gián đoạn
+
+Giữ trang giới thiệu tĩnh. Chỉ kiểm tra health khi chọn vào ứng dụng, mẫu hoặc thư viện. Khách có thể ở lại xem ví dụ, mở đúng một trong năm lượt demo công khai và giữ giao diện trong tab. Liên kết nội bộ của phiên khách giữ chế độ công khai qua tải lại. Muốn trở về tài khoản cần thao tác rõ ràng.
+
+Trong cùng tab, lưu bản nháp, tên tệp và khóa yêu cầu để đối chiếu với lịch sử. Không lưu PDF trong bộ nhớ phiên. Khi chưa rõ tệp đã nhận, yêu cầu kiểm tra lại, chọn tệp còn thiếu và chủ động gửi. Mất phản hồi khi đổi cấu hình Admin cũng cần đối chiếu trạng thái. Không tự lặp thao tác ghi.
+
+Replay theo sự kiện đã ghi và dừng được. Minh họa tĩnh chỉ giải thích thao tác trên hai ô mẫu. Giữ nguyên thuật toán tài chính, điều kiện xác minh và cấu hình vận hành. Chỉ phát hành sau khi Tech Lead duyệt.

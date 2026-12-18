@@ -4,7 +4,9 @@ Bản bàn giao ngày 18/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 
 ## 1. Đọc đầu tiên khi mở phiên
 
-**WEB-06E** · [Trang CV](https://wonderful-sand-0384b3900.4.azurestaticapps.net/) · [Chat](https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/chat) · [Checkpoint và bằng chứng](WEB-06E.md). Runtime cb95beb, Malaysia West. Trang giới thiệu dùng Azure Static Web Apps Free.
+**[WEB-07](WEB-07.md) · REVIEW** trên nhánh local `feature/dacntt-web-07-product-refinement` tại `f1a5ede`. Chờ Tech Lead xem gói `artifacts/DACNTT-WEB-07.zip`. Chưa phát hành.
+
+**WEB-06E · Production** · [Trang CV](https://wonderful-sand-0384b3900.4.azurestaticapps.net/) · [Chat](https://fintrace-web-my.lemonplant-258975de.malaysiawest.azurecontainerapps.io/chat) · [Checkpoint và bằng chứng](WEB-06E.md). Runtime cb95beb, Malaysia West. Trang giới thiệu dùng Azure Static Web Apps Free.
 
 **Mục tiêu** là đưa trợ lý hỏi đáp báo cáo tài chính tiếng Việt từ bản Docker local lên web có thể dùng thực tế. Người dùng cần lần được từ từng kết luận về phép tính và nguồn gốc. Điểm nhận diện là các tác nhân có chuyển động riêng và không gian EF-EG dạng đám mây neuron 3D.
 
@@ -32,6 +34,7 @@ Bản bàn giao ngày 18/12/2026 · Owner An VQ · Tech Lead ChatGPT · Triển 
 | [WEB-06D](WEB-06D.md) | AI riêng cho Owner, OCR theo trang và phục hồi trên Portfolio | REVIEW | WEB-06C |
 | [WEB-06D.1](WEB-06D1.md) | Chẩn đoán OCR, phục hồi và hỏi đáp theo phạm vi đã đọc | DONE | WEB-06D |
 | [WEB-06E](WEB-06E.md) | Truy cập nhanh, Guest tĩnh và xử lý PDF trong hội thoại | DONE | WEB-06D.1 |
+| [WEB-07](WEB-07.md) | Audit trải nghiệm và hoàn thiện portfolio, chỉ trên nhánh local | REVIEW | WEB-06E |
 
 Lịch trên là kế hoạch. Chỉ thực thi Goal đang được giao. Tài liệu này không cấp quyền chi tiền, push, merge hoặc mở dịch vụ ra Internet.
 
