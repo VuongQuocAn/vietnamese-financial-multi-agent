@@ -79,6 +79,8 @@ def graph(tmp_path):
     ]
     refs[2]["snapshot_id"] = "different"
     refs.extend([dict(refs[0], source_value="41"), dict(refs[0], page_sha256="foreign")])
+    row_ref = dict(refs[0], pointer="/blocks/0/table/rows/0", source_value=table["rows"][0])
+    refs.extend([row_ref, dict(row_ref, source_value=["Doanh thu thuần", "42", "-"])])
     with store.db:
         store.db.execute(
             "INSERT INTO runs(id,state,result) VALUES (?, 'done', ?)",
@@ -119,8 +121,14 @@ def test_repeated_values_and_exact_citation_identity(graph):
     assert result["run"]["reading"] is None
     assert "source_value" not in result["run"]["result"]["citations"][0]
     mapping = result["citation_map"]
-    assert set(mapping) == {"0", "1"} and mapping["0"] != mapping["1"]
+    assert set(mapping) == {"0", "1", "5"} and mapping["0"] != mapping["1"]
     assert result["selected"] == mapping["1"]
+    row = cloud(client, **(params | dict(citation=5)))
+    assert row["selected"] == mapping["5"]
+    detail = next(n["detail"] for n in row["nodes"] if n["id"] == row["selected"])
+    assert detail["pointer"] == "/blocks/0/table/rows/0/0"
+    assert detail["row"] == ["Doanh thu thuần", "42", "42"]
+    assert client.get("/api/cloud", params=params | dict(citation=6)).status_code == 409
     source = next(n for n in result["nodes"] if n["id"] == mapping["1"])
     assert source["detail"]["pointer"] == "/blocks/0/table/rows/0/2"
     assert source["detail"]["value"] == "42"

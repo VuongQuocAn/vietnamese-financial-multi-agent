@@ -154,7 +154,15 @@ def citations(partition, result):
             or ref.get("page_sha256") != partition.hashes.get(ref.get("page"))
         ):
             continue
-        anchor = partition.anchors.get((ref["page"], ref.get("pointer")))
+        pointer = ref.get("pointer")
+        anchor = partition.anchors.get((ref["page"], pointer))
+        # A released row has no graph node of its own. Navigate via its first cell
+        # only after matching the entire ordered row on this exact pinned page.
+        if not anchor and isinstance(ref.get("source_value"), list):
+            first = partition.anchors.get((ref["page"], f"{pointer}/0"))
+            if first and partition.detail(first).get("row") == ref["source_value"]:
+                mapping[str(i)] = first
+            continue
         if (
             anchor
             and ref.get("source_value") is not None
